@@ -2221,7 +2221,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   Widget build(BuildContext context) => _gmView
       // Vesper GM: live and catch-up use the GM overlay (lib/gm).
-      ? GmPlayerView(channel: widget.channel)
+      ? gmPlayerFor(widget.channel)
       : PhonePictureInPicture(
           controller: context.watch<PlaybackService>().controller,
           isTelevision: context.watch<AppPreferences>().isTelevision,

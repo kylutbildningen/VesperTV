@@ -28,11 +28,18 @@ import '../utils/video_fit.dart';
 import '../widgets/player_controls.dart';
 import 'gm_data.dart';
 import 'gm_ui.dart';
+import 'gm_vod.dart';
+import 'gm_vod_player.dart';
 
-/// GM-överlägget tar hand om live och catch-up; film och serier behåller
-/// Vespers egen spelare.
+/// GM-överlägget tar hand om live, catch-up och hubbens film och serier;
+/// film och serier ur Vespers egna listor behåller Vespers spelare.
 bool gmOwnsPlayer(PlaybackService playback, Channel channel) =>
-    channel.isLive || playback.catchup != null;
+    channel.isLive || playback.catchup != null || GmVod.isVod(channel);
+
+/// GM-vyn för det som spelas: film och serier ur hubben har en egen.
+Widget gmPlayerFor(Channel channel) => GmVod.isVod(channel)
+    ? GmVodPlayerView(channel: channel)
+    : GmPlayerView(channel: channel);
 
 enum _Mode { none, banner, strip, schedule }
 

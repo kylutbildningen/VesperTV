@@ -22,11 +22,20 @@ import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
 import 'gm_play.dart';
 import 'gm_ui.dart';
+import 'gm_vod.dart';
+import 'gm_vod_detail.dart';
+import 'gm_vod_screen.dart';
 
 class _Section {
-  _Section(this.title, this.items, {this.channels = false});
+  _Section(this.title, this.items,
+      {this.channels = false, this.vod = const []});
   final String title;
   final List<GmNowItem> items;
+
+  /// Film och serier ur hubben (Disney+, DreamWorks, Nickelodeon, Familj).
+  final List<GmVodCard> vod;
+  bool get isVod => vod.isNotEmpty;
+  int get length => isVod ? vod.length : items.length;
 
   /// Raden med kanalkort (Barnkanaler).
   final bool channels;
@@ -48,6 +57,7 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
   late PlaylistManager _manager;
   late EpgService _epg;
   List<_Section> _sections = const [];
+  List<GmVodRow> _vodRows = const [];
   List<Channel> _kids = const [];
   var _zone = _Zone.rows;
   var _railIndex = gmRailIndexOf('barn');
@@ -64,6 +74,7 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
   void initState() {
     super.initState();
     _manager = context.read<PlaylistManager>();
+    unawaited(_loadVod());
     _epg = context.read<EpgService>();
     _epg.addListener(_changed);
     _epg.guideRowsLoaded.addListener(_changed);
@@ -138,12 +149,14 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
                 GmNowItem(c, _epg.getCurrentProgram(c.epgId))
             ],
             channels: true),
+      for (final r in _vodRows)
+        if (!r.isServices) _Section(r.title, const [], vod: r.cards),
     ];
     if (_sec >= _sections.length) {
       _sec = _sections.isEmpty ? 0 : _sections.length - 1;
     }
     for (final s in _sections) {
-      final i = (_index[s.title] ?? 0).clamp(0, s.items.length - 1);
+      final i = (_index[s.title] ?? 0).clamp(0, s.length - 1);
       _index[s.title] = i;
       _show(s, i);
     }
@@ -151,7 +164,11 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
   }
 
   void _show(_Section s, int i) {
-    final per = s.channels ? 6 : 4;
+    final per = s.isVod
+        ? 8
+        : s.channels
+            ? 6
+            : 4;
     var first = _first[s.title] ?? 0;
     if (i < first) first = i;
     if (i > first + per - 1) first = i - per + 1;
@@ -161,7 +178,41 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
   GmNowItem? get _item {
     if (_sections.isEmpty) return null;
     final s = _sections[_sec];
-    return s.items[_index[s.title] ?? 0];
+    return s.isVod ? null : s.items[_index[s.title] ?? 0];
+  }
+
+  GmVodCard? get _vodCard {
+    if (_sections.isEmpty) return null;
+    final s = _sections[_sec];
+    return s.isVod ? s.vod[_index[s.title] ?? 0] : null;
+  }
+
+  Future<void> _loadVod() async {
+    if (!GmVod.enabled) return;
+    try {
+      GmVod.profile = context.read<ViewerProfileService>().active.name;
+      final d = await GmVod.home('kids');
+      if (!mounted) return;
+      setState(() {
+        _vodRows = GmVodRow.parse(d['rows']);
+        _build();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openVod(GmVodCard card) async {
+    if (_opening) return;
+    _opening = true;
+    final nav = Navigator.of(context);
+    try {
+      final picked = await nav.push(
+          MaterialPageRoute<Object?>(builder: (_) => GmVodDetail(card: card)));
+      if (!mounted) return;
+      if (picked is String) return nav.pop(picked);
+      _focus.requestFocus();
+    } finally {
+      _opening = false;
+    }
   }
 
   void _say(String text) {
@@ -198,12 +249,12 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
       if (dx < 0 && i == 0) {
         _zone = _Zone.rail;
       } else if (dx != 0) {
-        final j = (i + dx).clamp(0, s.items.length - 1);
+        final j = (i + dx).clamp(0, s.length - 1);
         _index[s.title] = j;
         _show(s, j);
       }
       if (dy != 0) _sec = (_sec + dy).clamp(0, _sections.length - 1);
-      if (ok) _open(s.items[i]);
+      if (ok) s.isVod ? _openVod(s.vod[i]) : _open(s.items[i]);
     }
     setState(() {});
     return KeyEventResult.handled;
@@ -252,6 +303,7 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
     final now = DateTime.now();
     final item = _item;
     final p = item?.program;
+    final vod = _vodCard;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -263,6 +315,17 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
         onKeyEvent: _onKey,
         child: GmCanvas(
           child: Stack(children: [
+            if (vod != null && vod.backdrop.isNotEmpty)
+              Positioned(
+                top: 0,
+                right: 0,
+                width: 1100,
+                height: 560,
+                child: GmImage(vod.backdrop,
+                    key: ValueKey(vod.backdrop),
+                    cacheWidth: 1100,
+                    alignment: Alignment.topCenter),
+              ),
             if (p?.extra?.image != null)
               Positioned(
                 top: 0,
@@ -279,6 +342,12 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
                 child: Text('Barn',
                     style:
                         gmStyle(30, weight: FontWeight.w600, color: gmMuted))),
+            if (vod != null)
+              Positioned(
+                  left: _left,
+                  top: 110,
+                  width: 1000,
+                  child: GmVodHero(card: vod)),
             if (item != null)
               Positioned(
                   left: _left, top: 110, width: 1000, child: _hero(item, now)),
@@ -376,13 +445,17 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
   Widget _row(_Section s, bool here, DateTime now) {
     final first = _first[s.title] ?? 0;
     final focused = here && _zone == _Zone.rows ? _index[s.title] ?? 0 : -1;
-    final per = s.channels ? 6 : 4;
+    final per = s.isVod
+        ? 8
+        : s.channels
+            ? 6
+            : 4;
     return Opacity(
       opacity: here ? 1 : .55,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.only(left: 20),
-          child: Text('${s.title} · ${s.items.length}',
+          child: Text('${s.title} · ${s.length}',
               style: gmStyle(30, weight: FontWeight.w500, color: gmMuted)),
         ),
         const SizedBox(height: 14),
@@ -398,19 +471,26 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       for (var i = first;
-                          i < s.items.length && i < first + per + 2;
+                          i < s.length && i < first + per + 2;
                           i++)
                         Padding(
                           padding: EdgeInsets.only(
                               right: s.channels ? 20 : 28, top: 4, left: 2),
-                          child: s.channels
-                              ? _channelCard(s.items[i], i == focused, now)
-                              : GmProgramCard(
-                                  channel: s.items[i].channel,
-                                  program: s.items[i].program,
-                                  live: s.items[i].live,
-                                  now: now,
-                                  focused: i == focused),
+                          child: s.isVod
+                              ? SizedBox(
+                                  height: 258,
+                                  child: FittedBox(
+                                      alignment: Alignment.topLeft,
+                                      child: GmVodPoster(s.vod[i],
+                                          focused: i == focused)))
+                              : s.channels
+                                  ? _channelCard(s.items[i], i == focused, now)
+                                  : GmProgramCard(
+                                      channel: s.items[i].channel,
+                                      program: s.items[i].program,
+                                      live: s.items[i].live,
+                                      now: now,
+                                      focused: i == focused),
                         ),
                     ]),
               ),

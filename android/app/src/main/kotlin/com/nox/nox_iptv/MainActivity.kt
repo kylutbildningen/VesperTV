@@ -406,6 +406,10 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vespertv/display")
             .setMethodCallHandler { call, result -> displayModes.handle(call, result) }
 
+        // Vesper GM: boxens avkodare och HDR-stöd, för val av filmversion (GmCodecs).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vespergm/codecs")
+            .setMethodCallHandler { call, result -> GmCodecs(this).handle(call, result) }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEMORY_CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "getMemoryInfo") {
                 val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

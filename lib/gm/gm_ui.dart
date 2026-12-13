@@ -228,6 +228,7 @@ const gmRailItems = [
   GmRailItem('tabla', 'Tablå', Icons.menu),
   GmRailItem('sverige', 'Program', Icons.tv),
   GmRailItem('film', 'Filmer', Icons.movie_outlined),
+  GmRailItem('serier', 'Serier', Icons.video_library_outlined),
   GmRailItem('barn', 'Barn', Icons.child_care),
   GmRailItem('sport', 'Sport', Icons.sports_soccer),
   GmRailItem('ppv', 'PPV', Icons.receipt_long_outlined),

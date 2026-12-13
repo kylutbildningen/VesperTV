@@ -31,6 +31,7 @@ import 'gm_kids_screen.dart';
 import 'gm_play.dart';
 import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
+import 'gm_vod_screen.dart';
 
 enum _Zone { rail, channels, popular }
 
@@ -310,6 +311,10 @@ class _GmLiveHomeState extends State<GmLiveHome> {
         _push(const GmSportScreen(ppvOnly: true));
       case 'barn':
         _push(const GmKidsScreen());
+      case 'film':
+        _push(const GmVodScreen(series: false));
+      case 'serier':
+        _push(const GmVodScreen(series: true));
       default:
         final section = GmSection.values.byName(id);
         _section = section;
