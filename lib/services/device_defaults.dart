@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../utils/alpha_build.dart';
+
 /// Automatic per-device defaults: a list of known boxes that need a
 /// setting turned on (e.g. a Fire TV Cube that keeps the live picture on
 /// top of other pages). A matching rule only changes the *default*; a
@@ -60,6 +62,7 @@ class DeviceDefaults {
   /// Downloads the current list. Returns the raw JSON when it parses (so
   /// the caller can cache it), null on any failure.
   static Future<String?> fetch() async {
+    if (kGmBuild) return null; // Vesper GM: bundled rules only.
     try {
       final r = await http
           .get(Uri.parse(remoteUrl))

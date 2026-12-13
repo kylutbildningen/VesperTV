@@ -22,7 +22,7 @@ class PlayLink {
   static const host = 'play';
 
   /// The alpha build's links open the alpha build.
-  static String get scheme => kAlphaBuild ? 'vespertv-alpha' : 'vespertv';
+  static String get scheme => kLinkScheme;
 
   /// [channel]'s link. [playlistName] is for a viewer with two or more
   /// playlists, where an id or a name can be in several.

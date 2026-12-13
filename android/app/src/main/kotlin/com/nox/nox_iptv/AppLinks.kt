@@ -13,8 +13,12 @@ import android.content.Context
 object AppLinks {
     fun isAlpha(context: Context): Boolean = context.packageName.endsWith(".alpha")
 
-    fun scheme(context: Context): String = if (isAlpha(context)) "vespertv-alpha" else "vespertv"
+    /** Vesper GM (`-PvesperGm=true`, app id com.nox.nox_iptv.gm). */
+    fun isGm(context: Context): Boolean = context.packageName.endsWith(".gm")
+
+    fun scheme(context: Context): String =
+        if (isGm(context)) "vespertv-gm" else if (isAlpha(context)) "vespertv-alpha" else "vespertv"
 
     /** A link of either app (a sync page's button names the regular one). */
-    fun isOurs(scheme: String?): Boolean = scheme == "vespertv" || scheme == "vespertv-alpha"
+    fun isOurs(scheme: String?): Boolean = scheme == "vespertv" || scheme == "vespertv-alpha" || scheme == "vespertv-gm"
 }

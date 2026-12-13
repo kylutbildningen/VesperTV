@@ -90,3 +90,7 @@ third_party/media_kit_video_tvos/tvos/Frameworks/
 
 # Usenet engine executables (fetchUsenetEngine downloads and checks them)
 /android/usenet/prebuilt/
+
+# Vesper GM: design material and local build files stay out of git
+/design/
+/gm-build.local.env

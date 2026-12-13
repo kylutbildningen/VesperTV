@@ -93,7 +93,9 @@ class BackupService {
                   // (UIFileSharingEnabled + LSSupportsOpeningDocumentsInPlace).
                   : Platform.isIOS
                       ? 'Files > On My iPhone > VesperTV > VesperTV'
-                      : kAlphaBuild
+                      : kGmBuild
+                          ? 'Download/Vesper GM'
+                          : kAlphaBuild
                           ? 'Download/VesperTV Alpha'
                           : 'Download/VesperTV';
 

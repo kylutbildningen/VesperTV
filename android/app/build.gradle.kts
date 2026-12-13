@@ -29,6 +29,11 @@ if (hasReleaseKeystore) {
 //   flutter build apk --release --android-project-arg=vesperAlpha=true --dart-define=VESPER_ALPHA=true
 // Without the switch nothing changes.
 val vesperAlpha = (project.findProperty("vesperAlpha") as String?) == "true"
+// Vesper GM (the kylutbildningen fork): same idea, app id com.nox.nox_iptv.gm.
+//   flutter build apk --release --android-project-arg=vesperGm=true --dart-define=VESPER_GM=true
+val vesperGm = (project.findProperty("vesperGm") as String?) == "true"
+// VESPER_ABIS=armeabi-v7a (comma list): only these processor types go in the APK (smaller).
+val vesperAbis = (System.getenv("VESPER_ABIS") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
 android {
     namespace = "com.nox.nox_iptv"
@@ -47,21 +52,27 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = if (vesperAlpha) "com.nox.nox_iptv.alpha" else "com.nox.nox_iptv"
+        applicationId = if (vesperGm) "com.nox.nox_iptv.gm" else if (vesperAlpha) "com.nox.nox_iptv.alpha" else "com.nox.nox_iptv"
+        if (vesperAbis.isNotEmpty()) {
+            ndk { abiFilters += vesperAbis }
+        }
         manifestPlaceholders += mapOf(
-            "appLabel" to (if (vesperAlpha) "VesperTV Alpha" else "VesperTV"),
+            "appLabel" to (if (vesperGm) "Vesper GM" else if (vesperAlpha) "VesperTV Alpha" else "VesperTV"),
             "appIcon" to (if (vesperAlpha) "@mipmap/vespertv_alpha_launcher" else "@mipmap/vespertv_launcher"),
             "appBanner" to (if (vesperAlpha) "@drawable/vespertv_alpha_banner" else "@drawable/vespertv_banner"),
             // Launcher cards and the sync page open the app through this scheme: the alpha's own, or a
             // stable app's cards would ask which app opens them.
-            "linkScheme" to (if (vesperAlpha) "vespertv-alpha" else "vespertv"),
+            // The add-ons' signature permissions: the regular name (the add-ons hardcode it), or the
+            // fork's own, so a build signed with another key installs beside VesperTV.
+            "permPrefix" to (if (vesperGm) "com.nox.nox_iptv.gm" else "com.nox.nox_iptv"),
+            "linkScheme" to (if (vesperGm) "vespertv-gm" else if (vesperAlpha) "vespertv-alpha" else "vespertv"),
             // The phone-camera sync link stays the regular app's (verified for it only).
-            "pairHost" to (if (vesperAlpha) "alpha.pair.vespertv.app" else "pair.vespertv.app"),
+            "pairHost" to (if (vesperGm) "gm.pair.vespertv.app" else if (vesperAlpha) "alpha.pair.vespertv.app" else "pair.vespertv.app"),
         )
         // The TV launcher's search (res/xml/searchable.xml, LauncherSearchProvider.kt): an XML
         // resource can't read manifest placeholders, so the provider's authority comes from here.
         resValue("string", "vesper_search_authority", "$applicationId.search")
-        resValue("string", "vesper_search_label", if (vesperAlpha) "VesperTV Alpha" else "VesperTV")
+        resValue("string", "vesper_search_label", if (vesperGm) "Vesper GM" else if (vesperAlpha) "VesperTV Alpha" else "VesperTV")
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -102,6 +113,13 @@ android {
             useLegacyPackaging = true
             keepDebugSymbols += "**/libnuvio_usenet.so"
             keepDebugSymbols += "**/libvesper_wg.so"
+            // VESPER_ABIS: libraries of the other processor types are left out too (plugins' and
+            // the usenet engine's own .so files are not covered by abiFilters alone).
+            if (vesperAbis.isNotEmpty()) {
+                for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")) {
+                    if (abi !in vesperAbis) excludes += "lib/$abi/**"
+                }
+            }
         }
     }
 

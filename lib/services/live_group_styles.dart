@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../l10n/l10n.dart';
+import '../utils/alpha_build.dart';
 import 'live_style_scene.dart';
 
 /// Live styles for TV groups (owner, 2026-11-26: "a bank of live group[s]
@@ -386,6 +387,8 @@ class LiveGroupStyles {
       _downloading ??= _download().whenComplete(() => _downloading = null);
 
   Future<List<LiveGroupStyle>> _download() async {
+    // Vesper GM never fetches from the site (callers treat this as a failed download).
+    if (kGmBuild && debugClient == null) throw 'off in Vesper GM';
     final client = debugClient ?? http.Client();
     try {
       final response = await client.get(Uri.parse(bankUrl), headers: const {

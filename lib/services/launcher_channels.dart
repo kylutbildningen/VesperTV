@@ -946,7 +946,7 @@ class LauncherChannels {
         if (position != null && duration != null && duration > 0)
           'progress': (position / duration).clamp(0.0, 1.0),
         'link': Uri(
-            scheme: kAlphaBuild ? 'vespertv-alpha' : 'vespertv',
+            scheme: kLinkScheme,
             host: 'launcher',
             queryParameters: {'k': '${c['key']}'}).toString(),
       };

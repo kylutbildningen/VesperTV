@@ -176,7 +176,7 @@ class AppUpdateService {
       {UpdateChannel channel = UpdateChannel.stable}) async {
     // The alpha build installs beside VesperTV: a release's APK is the other
     // app. New alpha builds come through the alpha group.
-    if (kAlphaBuild) return null;
+    if (kSideBuild) return null;
     // Linux: the release has its files, but nothing here tells a Flatpak
     // from a tarball install yet. macOS takes the DMG every Sunday release
     // carries since 1.0.73 (opened in the browser, like Windows' zip).

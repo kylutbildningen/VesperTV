@@ -338,8 +338,8 @@ class YtmLinkServer {
     final config = jsonEncode({
       't': _token,
       'n': tvName,
-      's': kAlphaBuild ? 'vespertv-alpha' : 'vespertv',
-      'p': kAlphaBuild ? 'com.nox.nox_iptv.alpha' : 'com.nox.nox_iptv',
+      's': kLinkScheme,
+      'p': kAndroidAppId,
     }).replaceAll('<', r'<');
     final title = esc.convert(tr('Link YouTube Music on {tv}', {'tv': tvName}));
     final body = esc.convert(tr(
