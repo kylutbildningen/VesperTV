@@ -453,3 +453,74 @@ double gmProgressOf(DateTime start, DateTime stop, DateTime now) {
   if (total <= 0) return 0;
   return (now.difference(start).inSeconds / total).clamp(0.0, 1.0);
 }
+
+const gmFocusYellow = Color(0xFFE8E27A);
+const gmPast = Color(0xFF39C6C0);
+const gmNowBlue = Color(0xFF1E6BC0);
+const gmFuture = Color(0xFF174E8C);
+const gmInk = Color(0xFF0A1420);
+
+/// En vågrät rad som rullar så lite som möjligt: markeringen flyttas kort för
+/// kort och raden rullar först när markeringen når kanten. Kontrollen och
+/// läget behålls när data uppdateras.
+class GmRowWindow {
+  GmRowWindow(this.pitch, this.full);
+
+  /// Kortbredd plus mellanrum.
+  final double pitch;
+
+  /// Antal hela kort som får plats.
+  final int full;
+  final controller = ScrollController();
+  int first = 0;
+
+  void show(int index) {
+    if (index < first) first = index;
+    if (index > first + full - 1) first = index - full + 1;
+    if (first < 0) first = 0;
+    _apply();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _apply());
+  }
+
+  void _apply() {
+    if (!controller.hasClients) return;
+    final to = (first * pitch).clamp(0.0, controller.position.maxScrollExtent);
+    if ((controller.offset - to).abs() > .5) controller.jumpTo(to);
+  }
+
+  void dispose() => controller.dispose();
+}
+
+/// Ruta med meddelande nederst på skärmen.
+class GmNotice extends StatelessWidget {
+  const GmNotice(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
+        decoration: BoxDecoration(
+            color: gmPanel,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: gmChipSolid, width: 2)),
+        child: Text(text, style: gmStyle(22, weight: FontWeight.w600)),
+      ),
+    );
+  }
+}
+
+const _gmDays = ['mån', 'tis', 'ons', 'tors', 'fre', 'lör', 'sön'];
+
+/// "Idag", "Igår", "Imorgon" eller "tors 17/12".
+String gmDayLabel(DateTime day, DateTime now) {
+  final a = DateTime(day.year, day.month, day.day);
+  final b = DateTime(now.year, now.month, now.day);
+  final d = a.difference(b).inHours / 24;
+  final n = d.round();
+  if (n == 0) return 'Idag';
+  if (n == -1) return 'Igår';
+  if (n == 1) return 'Imorgon';
+  return '${_gmDays[a.weekday - 1]} ${a.day}/${a.month}';
+}

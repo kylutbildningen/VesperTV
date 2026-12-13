@@ -17,15 +17,14 @@ import 'package:provider/provider.dart';
 
 import '../models/channel.dart';
 import '../models/epg_program.dart';
-import '../screens/player_screen.dart';
 import '../screens/search_screen.dart';
 import '../screens/settings/settings_menu_screen.dart';
 import '../services/app_exit.dart';
 import '../services/epg_service.dart';
-import '../services/external_player.dart';
-import '../services/playback_service.dart';
 import '../services/playlist_manager.dart';
 import 'gm_data.dart';
+import 'gm_guide_screen.dart';
+import 'gm_play.dart';
 import 'gm_ui.dart';
 
 enum _Zone { rail, channels, popular }
@@ -39,8 +38,8 @@ class GmLiveHome extends StatefulWidget {
 
 class _GmLiveHomeState extends State<GmLiveHome> {
   final _focus = FocusNode(debugLabel: 'gm-home');
-  final _chanScroll = ScrollController();
-  final _popScroll = ScrollController();
+  final _chanWin = GmRowWindow(_chanPitch, 6);
+  final _popWin = GmRowWindow(_popPitch, 4);
 
   late PlaylistManager _manager;
   late EpgService _epg;
@@ -52,7 +51,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
   var _popIndex = 0;
 
   List<Channel> _channels = const [];
-  List<Channel> _popular = const [];
+  List<GmNowItem> _popular = const [];
   var _hasPlaylists = true;
 
   /// Programbilden bakom byts först när markeringen har stått still en stund.
@@ -63,6 +62,9 @@ class _GmLiveHomeState extends State<GmLiveHome> {
   String? _notice;
   Timer? _noticeTimer;
   var _opening = false;
+
+  /// Tills fjärrkontrollen har använts står markeringen på första kanalen.
+  var _touched = false;
 
   static const _chanPitch = GmChannelCard.width + 20;
   static const _popPitch = 340.0 + 32;
@@ -90,8 +92,8 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     _refresh?.cancel();
     _minute?.cancel();
     _noticeTimer?.cancel();
-    _chanScroll.dispose();
-    _popScroll.dispose();
+    _chanWin.dispose();
+    _popWin.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -106,10 +108,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
   void _recompute({bool notify = true}) {
     if (!mounted) return;
     final channels = gmChannelsFor(_manager, _epg, _section);
-    final all = _manager.visibleChannels(category: 'tv');
-    final popular = GmPopular.instance.top(
-        _epg, all.where((c) => !gmIsRadio(c)).toList(),
-        fill: gmChannelsFor(_manager, _epg, GmSection.hem));
+    final popular = gmSpotlight(_manager, _epg, _section);
     _channels = channels;
     _popular = popular;
     _hasPlaylists = _manager.profiles.isNotEmpty;
@@ -119,6 +118,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     if (_popIndex >= popular.length) {
       _popIndex = popular.isEmpty ? 0 : popular.length - 1;
     }
+    if (!_touched && channels.isNotEmpty) _zone = _Zone.channels;
     if (_zone == _Zone.channels && channels.isEmpty) {
       _zone = popular.isEmpty ? _Zone.rail : _Zone.popular;
     } else if (_zone == _Zone.popular && popular.isEmpty) {
@@ -128,22 +128,25 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     if (notify) setState(() {});
   }
 
+  bool get _onPopular => _zone == _Zone.popular && _popular.isNotEmpty;
+
   Channel? get _focusedChannel {
-    if (_zone == _Zone.popular && _popular.isNotEmpty) {
-      return _popular[_popIndex];
-    }
+    if (_onPopular) return _popular[_popIndex].channel;
     if (_channels.isNotEmpty) return _channels[_chanIndex];
-    return _popular.isEmpty ? null : _popular[_popIndex];
+    return _popular.isEmpty ? null : _popular[_popIndex].channel;
   }
 
   EpgProgram? get _focusedProgram {
+    if (_onPopular) return _popular[_popIndex].program;
     final c = _focusedChannel;
     return c == null ? null : _epg.getCurrentProgram(c.epgId);
   }
 
+  bool get _focusedLive => !_onPopular || _popular[_popIndex].live;
+
   void _moved() {
-    _jump(_chanScroll, _chanIndex * _chanPitch);
-    _jump(_popScroll, _popIndex * _popPitch);
+    _chanWin.show(_chanIndex);
+    _popWin.show(_popIndex);
     _heroTimer?.cancel();
     _heroTimer = Timer(const Duration(milliseconds: 350), () {
       if (!mounted) return;
@@ -151,12 +154,6 @@ class _GmLiveHomeState extends State<GmLiveHome> {
       if (image != _heroImage) setState(() => _heroImage = image);
     });
     setState(() {});
-  }
-
-  void _jump(ScrollController c, double to) {
-    if (!c.hasClients) return;
-    final max = c.position.maxScrollExtent;
-    c.jumpTo(to.clamp(0.0, max));
   }
 
   void _say(String text) {
@@ -172,6 +169,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final k = event.logicalKey;
+    _touched = true;
     if (k == LogicalKeyboardKey.arrowLeft) return _left();
     if (k == LogicalKeyboardKey.arrowRight) return _right();
     if (k == LogicalKeyboardKey.arrowUp) return _vertical(-1);
@@ -242,8 +240,22 @@ class _GmLiveHomeState extends State<GmLiveHome> {
       case _Zone.channels:
         if (_channels.isNotEmpty) _play(_channels[_chanIndex], _channels);
       case _Zone.popular:
-        if (_popular.isNotEmpty) _play(_popular[_popIndex], _popular);
+        if (_popular.isNotEmpty) _playItem(_popular[_popIndex]);
     }
+  }
+
+  void _playItem(GmNowItem item) {
+    final p = item.program;
+    if (!item.live && p != null) {
+      _say(
+          '${p.title} börjar ${gmDayLabel(p.start, DateTime.now()).toLowerCase()} '
+          '${gmClock(p.start)} på ${item.channel.name}.');
+      return;
+    }
+    _play(item.channel, [
+      for (final i in _popular)
+        if (i.live) i.channel
+    ]);
   }
 
   void _openRail(int index) {
@@ -255,11 +267,14 @@ class _GmLiveHomeState extends State<GmLiveHome> {
       case 'installningar':
         _push(const SettingsMenuScreen());
       case 'tabla':
-        _say('Tablån kommer i ett senare steg.');
+        _push(GmGuideScreen(initialChannel: _focusedChannel));
       default:
         final section = GmSection.values.byName(id);
         _section = section;
         _chanIndex = 0;
+        _popIndex = 0;
+        _chanWin.first = 0;
+        _popWin.first = 0;
         _recompute(notify: false);
         _zone = _channels.isNotEmpty ? _Zone.channels : _Zone.rail;
         if (_channels.isEmpty) {
@@ -285,14 +300,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     if (_opening) return;
     _opening = true;
     try {
-      final playback = context.read<PlaybackService>();
-      playback.zapList = list;
-      if (await ExternalPlayer.instance.handOff(channel)) return;
-      if (!mounted) return;
-      await playback.play(channel);
-      if (!mounted) return;
-      await Navigator.of(context).push(PlayerPageRoute<void>(
-          builder: (_) => PlayerScreen(channel: channel)));
+      await gmPlayLive(context, channel, list);
       if (!mounted) return;
       _focus.requestFocus();
       _recompute();
@@ -351,14 +359,14 @@ class _GmLiveHomeState extends State<GmLiveHome> {
                 child: _hero(channel, program, now),
               ),
               Positioned(
-                left: 160,
+                left: 140,
                 right: 0,
                 top: 478,
                 height: 192,
                 child: _channelRow(now),
               ),
               Positioned(
-                left: 160,
+                left: 140,
                 right: 0,
                 top: 720,
                 child: _popularRow(now),
@@ -378,22 +386,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
               ),
               if (_notice != null)
                 Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 36,
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 26, vertical: 14),
-                      decoration: BoxDecoration(
-                          color: gmPanel,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: gmChipSolid, width: 2)),
-                      child: Text(_notice!,
-                          style: gmStyle(22, weight: FontWeight.w600)),
-                    ),
-                  ),
-                ),
+                    left: 0, right: 0, bottom: 36, child: GmNotice(_notice!)),
             ],
           ),
         ),
@@ -442,7 +435,8 @@ class _GmLiveHomeState extends State<GmLiveHome> {
           spacing: 10,
           runSpacing: 8,
           children: [
-            if (p != null) const GmTag.live(),
+            if (p != null && _focusedLive) const GmTag.live(),
+            if (p != null && !_focusedLive) const GmTag('SNART'),
             for (final t in gmProgramTags(p)) GmTag(t),
             if (catchup != null) GmTag(catchup),
           ],
@@ -465,10 +459,9 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     if (_channels.isEmpty) return const SizedBox.shrink();
     final focusedHere = _zone == _Zone.channels;
     return ListView.builder(
-      controller: _chanScroll,
+      controller: _chanWin.controller,
       scrollDirection: Axis.horizontal,
-      clipBehavior: Clip.none,
-      padding: const EdgeInsets.only(right: 1700),
+      padding: const EdgeInsets.only(left: 20, right: 40),
       itemCount: _channels.length,
       itemExtent: _chanPitch,
       itemBuilder: (context, i) {
@@ -513,33 +506,35 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Populärt på TV just nu',
-            style: gmStyle(36, weight: FontWeight.w500, color: gmMuted)),
+        Padding(
+          padding: const EdgeInsets.only(left: 20),
+          child: Text(gmSpotlightTitle(_section),
+              style: gmStyle(36, weight: FontWeight.w500, color: gmMuted)),
+        ),
         const SizedBox(height: 22),
         SizedBox(
           height: 275,
           child: ListView.builder(
-            controller: _popScroll,
+            controller: _popWin.controller,
             scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            padding: const EdgeInsets.only(right: 1700),
+            padding: const EdgeInsets.only(left: 20, right: 40),
             itemCount: _popular.length,
             itemExtent: _popPitch,
             itemBuilder: (context, i) {
-              final c = _popular[i];
-              final p = _epg.getCurrentProgram(c.epgId);
+              final item = _popular[i];
               return Align(
                 alignment: Alignment.topLeft,
                 child: _PopularCard(
-                  channel: c,
-                  program: p,
+                  channel: item.channel,
+                  program: item.program,
+                  live: item.live,
                   now: now,
                   focused: focusedHere && i == _popIndex,
                   onTap: () {
                     _zone = _Zone.popular;
                     _popIndex = i;
                     _moved();
-                    _play(c, _popular);
+                    _playItem(item);
                   },
                 ),
               );
@@ -606,11 +601,13 @@ class _PopularCard extends StatelessWidget {
   const _PopularCard(
       {required this.channel,
       required this.program,
+      required this.live,
       required this.now,
       required this.focused,
       required this.onTap});
   final Channel channel;
   final EpgProgram? program;
+  final bool live;
   final DateTime now;
   final bool focused;
   final VoidCallback onTap;
@@ -641,9 +638,13 @@ class _PopularCard extends StatelessWidget {
                     GmImage(p?.extra?.image,
                         cacheWidth: 340, fallback: GmPlate(title)),
                     if (p != null)
-                      const Positioned(
-                          top: 12, left: 12, child: GmTag.live(size: 16)),
-                    if (p != null)
+                      Positioned(
+                          top: 12,
+                          left: 12,
+                          child: live
+                              ? const GmTag.live(size: 16)
+                              : const GmTag('SNART', size: 16)),
+                    if (p != null && live)
                       Positioned(
                         left: 0,
                         right: 0,
@@ -667,8 +668,10 @@ class _PopularCard extends StatelessWidget {
                   child: Text(
                       p == null
                           ? ''
-                          : '${gmClock(p.start)}–${gmClock(p.stop)} · '
-                              '${gmLeft(p.stop, now)}',
+                          : live
+                              ? '${gmClock(p.start)}–${gmClock(p.stop)} · '
+                                  '${gmLeft(p.stop, now)}'
+                              : '${gmDayLabel(p.start, now)} ${gmClock(p.start)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: gmStyle(19, color: gmMuted)),

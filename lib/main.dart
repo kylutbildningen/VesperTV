@@ -2413,7 +2413,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
 
   Future<void> _autoResumeLastChannel() async {
     try {
-      await _resumeLastChannel();
+      // Vesper GM starts on its own home; nothing plays behind it.
+      if (!kGmBuild) await _resumeLastChannel();
     } finally {
       _dropResumeCover();
     }
@@ -2985,7 +2986,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
                 ),
                 // Music only: none of live TV's / Sports Trak's reminders.
                 if (!AppPreferences.musicOnly) ...[
-                  LiveResumeHint(navigatorKey: _navigatorKey),
+                  // Vesper GM: no background player, so no resume pill.
+                  if (!kGmBuild) LiveResumeHint(navigatorKey: _navigatorKey),
                   // Windows-only equivalent — see DesktopPlayerScreen's own
                   // doc comment for why it's a separate widget/holder rather
                   // than reusing LiveResumeHint/PlaybackService.

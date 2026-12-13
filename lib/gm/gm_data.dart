@@ -167,3 +167,84 @@ class GmPopular {
     return out;
   }
 }
+
+/// Ett kort i raden under kanalerna: ett program på en kanal, pågående
+/// ([live]) eller kommande.
+class GmNowItem {
+  const GmNowItem(this.channel, this.program, {this.live = true});
+  final Channel channel;
+  final EpgProgram? program;
+  final bool live;
+}
+
+/// Radens rubrik för avdelningen.
+String gmSpotlightTitle(GmSection s) => switch (s) {
+      GmSection.hem || GmSection.sverige => 'Populärt på TV just nu',
+      GmSection.sport => 'Sport som sänds nu',
+      GmSection.ppv => 'PPV: pågående och kommande',
+      GmSection.barn => 'Barnprogram just nu',
+      GmSection.film => 'Filmer som sänds nu',
+    };
+
+/// Raden under kanalerna följer avdelningen: populärt bland alla, sport som
+/// sänds nu, pågående och kommande PPV, barnprogram, filmer.
+List<GmNowItem> gmSpotlight(
+    PlaylistManager manager, EpgService epg, GmSection section,
+    {int limit = 14}) {
+  final all = manager.visibleChannels(category: 'tv');
+  bool tv(Channel c) => !gmIsPpv(c) && !gmIsRadio(c);
+  int byScore(Channel a, Channel b) => GmPopular.instance
+      .scoreOf(b.id)
+      .compareTo(GmPopular.instance.scoreOf(a.id));
+  List<GmNowItem> nowOf(Iterable<Channel> cs) => [
+        for (final c in cs.take(limit))
+          GmNowItem(c, epg.getCurrentProgram(c.epgId))
+      ];
+  switch (section) {
+    case GmSection.hem:
+    case GmSection.sverige:
+      return nowOf(GmPopular.instance.top(epg, all.where(tv).toList(),
+          fill: gmChannelsFor(manager, epg, GmSection.hem), limit: limit));
+    case GmSection.sport:
+      final cs = all.where((c) => tv(c) && gmNowIs(epg, c, 'Sport')).toList();
+      return nowOf(cs..sort(byScore));
+    case GmSection.film:
+      final cs = all.where((c) => tv(c) && gmNowIs(epg, c, 'Film')).toList();
+      return nowOf(cs..sort(byScore));
+    case GmSection.barn:
+      final cs = all
+          .where((c) =>
+              tv(c) &&
+              epg.getCurrentProgram(c.epgId) != null &&
+              (gmNowIs(epg, c, 'Barn') || gmIsKidsChannel(c)))
+          .toList();
+      return nowOf(cs..sort(byScore));
+    case GmSection.ppv:
+      final live = <GmNowItem>[], soon = <GmNowItem>[], bare = <GmNowItem>[];
+      for (final c in all.where(gmIsPpv)) {
+        final now = epg.getCurrentProgram(c.epgId);
+        final next = epg.getNextProgram(c.epgId);
+        if (now != null) live.add(GmNowItem(c, now));
+        if (next != null) soon.add(GmNowItem(c, next, live: false));
+        if (now == null && next == null && !epg.hasPrograms(c.epgId)) {
+          bare.add(GmNowItem(c, null));
+        }
+      }
+      soon.sort((a, b) => a.program!.start.compareTo(b.program!.start));
+      return [...live, ...soon, ...bare].take(limit).toList();
+  }
+}
+
+/// Programmet som sänds på [c] vid [at] (ur de inlästa raderna).
+EpgProgram? gmProgramAt(EpgService epg, Channel c, DateTime at) {
+  for (final p in epg.getPrograms(c.epgId)) {
+    if (!p.start.isAfter(at) && p.stop.isAfter(at)) return p;
+  }
+  return null;
+}
+
+/// Går [p] på [c] att spela ur arkivet nu?
+bool gmCanCatchup(Channel c, EpgProgram p, DateTime now) =>
+    c.hasCatchup &&
+    p.start.isBefore(now) &&
+    p.start.isAfter(now.subtract(Duration(days: c.catchupDays)));

@@ -12,6 +12,8 @@ import '../services/archive_playback_sources.dart';
 import '../widgets/archive_source_drawer.dart';
 import '../widgets/live_source_drawer.dart';
 import '../widgets/episode_drawer.dart';
+import '../gm/gm_player_overlay.dart';
+import '../utils/alpha_build.dart';
 import '../utils/playback_modal_back_guard.dart';
 import '../services/app_preferences.dart';
 import '../services/epg_service.dart';
@@ -2175,7 +2177,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     // callback already exists for.
     final ch = _playback.currentChannel;
     // Catch-up keeps playing behind the guide, like live.
-    final shouldStopVod = ch != null && !ch.isLive && _playback.catchup == null;
+    // Vesper GM: Back always stops playback and releases the stream.
+    final shouldStopVod = kGmBuild ||
+        (ch != null && !ch.isLive && _playback.catchup == null);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (shouldStopVod) unawaited(_playback.stop());
       _playback.setFullscreenActive(false);
@@ -2215,11 +2219,18 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   @override
-  Widget build(BuildContext context) => PhonePictureInPicture(
-        controller: context.watch<PlaybackService>().controller,
-        isTelevision: context.watch<AppPreferences>().isTelevision,
-        builder: _buildPlayer,
-      );
+  Widget build(BuildContext context) => _gmView
+      // Vesper GM: live and catch-up use the GM overlay (lib/gm).
+      ? GmPlayerView(channel: widget.channel)
+      : PhonePictureInPicture(
+          controller: context.watch<PlaybackService>().controller,
+          isTelevision: context.watch<AppPreferences>().isTelevision,
+          builder: _buildPlayer,
+        );
+
+  late final bool _gmView = kGmBuild &&
+      gmOwnsPlayer(
+          Provider.of<PlaybackService>(context, listen: false), widget.channel);
 
   Widget _buildPlayer(BuildContext context, bool inPip) {
     final playback = context.watch<PlaybackService>();
