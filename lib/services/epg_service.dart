@@ -8,6 +8,7 @@ import 'package:archive/archive_io.dart'
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../gm/gm_epg_extra.dart';
 import '../models/epg_program.dart';
 import 'channel_name_events.dart';
 import 'perf_diagnostics.dart';
@@ -42,13 +43,18 @@ typedef GuideUpdateProgress = ({int guide, int guides});
 /// it — indistinguishable from "the feed just doesn't have this channel".
 String normalizeEpgId(String id) => id.trim().toLowerCase();
 
-EpgProgram _toProgram(EpgRow r) => EpgProgram(
-      channelId: r.channelId,
-      title: r.title,
-      description: r.description,
-      start: DateTime.fromMillisecondsSinceEpoch(r.startMs),
-      stop: DateTime.fromMillisecondsSinceEpoch(r.stopMs),
-    );
+EpgProgram _toProgram(EpgRow r) {
+  // Vesper GM: the guide's extras ride behind the description (gm_epg_extra.dart).
+  final (description, extra) = unpackEpgExtra(r.description);
+  return EpgProgram(
+    channelId: r.channelId,
+    title: r.title,
+    description: description,
+    extra: extra,
+    start: DateTime.fromMillisecondsSinceEpoch(r.startMs),
+    stop: DateTime.fromMillisecondsSinceEpoch(r.stopMs),
+  );
+}
 
 /// One channel's rows as a clean timeline. Some providers' XMLTV lists two
 /// programmes for the same time slot (owner, 2026-10-16: RDS showed two
@@ -68,6 +74,7 @@ List<EpgProgram> _untangle(List<EpgRow> rows) {
             channelId: p.channelId,
             title: p.title,
             description: p.description,
+            extra: p.extra,
             start: DateTime.fromMillisecondsSinceEpoch(lastStop),
             stop: p.stop,
           )

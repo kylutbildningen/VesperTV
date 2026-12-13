@@ -269,6 +269,7 @@ EpgProgram _retimed(EpgProgram p, DateTime start, DateTime stop) => EpgProgram(
     channelId: p.channelId,
     title: p.title,
     description: p.description,
+    extra: p.extra,
     start: start,
     stop: stop);
 

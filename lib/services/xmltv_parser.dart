@@ -8,7 +8,9 @@ import 'dart:typed_data';
 
 import 'package:xml/xml_events.dart';
 
+import '../gm/gm_epg_extra.dart';
 import '../models/epg_program.dart';
+import '../utils/alpha_build.dart';
 import '../utils/constants.dart';
 import 'epg_channel_info.dart';
 import 'epg_database.dart';
@@ -167,6 +169,14 @@ Future<XmltvParseResult> parseXmltv(
   String? currentTextTag;
   String? title;
   String? desc;
+  // Vesper GM: the programme's picture, categories, episode number and
+  // sub-title, stored behind the description (lib/gm/gm_epg_extra.dart).
+  String? progImage;
+  String? progImageText;
+  String? progEpisode;
+  String? progEpisodeSystem;
+  String? progSubtitle;
+  var progCategories = <String>[];
   String? catalogChannelId;
   String? catalogDisplayName;
   String? catalogLogo;
@@ -187,6 +197,15 @@ Future<XmltvParseResult> parseXmltv(
           title?.trim().isNotEmpty == true ? title!.trim() : setup.noTitle;
       final cleanDesc =
           (desc?.trim().isNotEmpty ?? false) ? desc!.trim() : null;
+      final storedDesc = kGmBuild
+          ? packEpgExtra(cleanDesc,
+              image: progImage ?? progImageText,
+              categories: progCategories,
+              episodeRaw: progEpisode == null
+                  ? null
+                  : '${progEpisodeSystem ?? ''}:${progEpisode.trim()}',
+              subtitle: progSubtitle)
+          : cleanDesc;
       if (!now.isBefore(start) && now.isBefore(stop)) {
         nowPlaying[channelId] = EpgProgram(
           channelId: channelId,
@@ -217,7 +236,7 @@ Future<XmltvParseResult> parseXmltv(
         startMs: startMs,
         stopMs: stopMs,
         title: cleanTitle,
-        description: cleanDesc,
+        description: storedDesc,
       ));
     } catch (_) {
       // Unparseable timestamp — skip this one programme, keep going.
@@ -268,6 +287,12 @@ Future<XmltvParseResult> parseXmltv(
         stopRaw = null;
         title = null;
         desc = null;
+        progImage = null;
+        progImageText = null;
+        progEpisode = null;
+        progEpisodeSystem = null;
+        progSubtitle = null;
+        progCategories = <String>[];
         currentTextTag = null;
         for (final attr in event.attributes) {
           switch (attr.name) {
@@ -298,6 +323,34 @@ Future<XmltvParseResult> parseXmltv(
             catalogLogo = epgLogoUrl(attr.value, sourceUrl: sourceUrl);
           }
         }
+      } else if (kGmBuild && event.name == 'icon' && parent == 'programme') {
+        for (final attr in event.attributes) {
+          if (attr.name == 'src' && progImage == null) {
+            progImage = epgLogoUrl(attr.value, sourceUrl: sourceUrl);
+          }
+        }
+      } else if (kGmBuild &&
+          parent == 'programme' &&
+          !event.isSelfClosing &&
+          (event.name == 'image' ||
+              event.name == 'category' ||
+              event.name == 'sub-title' ||
+              event.name == 'episode-num')) {
+        currentTextTag = event.name;
+        if (event.name == 'category') progCategories.add('');
+        if (event.name == 'episode-num') {
+          String? system;
+          for (final attr in event.attributes) {
+            if (attr.name == 'system') system = attr.value;
+          }
+          // xmltv_ns (season.episode) wins over a free-text "onscreen".
+          if (progEpisode == null || system == 'xmltv_ns') {
+            progEpisodeSystem = system;
+            progEpisode = '';
+          } else {
+            currentTextTag = null;
+          }
+        }
       } else if ((event.name == 'title' ||
               event.name == 'desc' ||
               event.name == 'display-name') &&
@@ -312,6 +365,14 @@ Future<XmltvParseResult> parseXmltv(
         title = (title ?? '') + event.value;
       } else if (currentTextTag == 'desc') {
         desc = (desc ?? '') + event.value;
+      } else if (currentTextTag == 'image') {
+        progImageText = (progImageText ?? '') + event.value;
+      } else if (currentTextTag == 'category') {
+        progCategories.last += event.value;
+      } else if (currentTextTag == 'sub-title') {
+        progSubtitle = (progSubtitle ?? '') + event.value;
+      } else if (currentTextTag == 'episode-num') {
+        progEpisode = (progEpisode ?? '') + event.value;
       } else if (currentTextTag == 'display-name' &&
           catalogDisplayName == null) {
         // First <display-name> only — a channel can list several
@@ -320,7 +381,12 @@ Future<XmltvParseResult> parseXmltv(
         catalogDisplayName = event.value;
       }
     } else if (event is XmlEndElementEvent) {
-      if (event.name == 'title' || event.name == 'desc') {
+      if (event.name == 'title' ||
+          event.name == 'desc' ||
+          event.name == 'image' ||
+          event.name == 'category' ||
+          event.name == 'sub-title' ||
+          event.name == 'episode-num') {
         currentTextTag = null;
       } else if (event.name == 'display-name') {
         currentTextTag = null;
