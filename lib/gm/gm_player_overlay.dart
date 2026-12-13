@@ -55,6 +55,21 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   var _mode = _Mode.banner;
   Timer? _hide;
   Timer? _tick;
+
+  // Catch-up: knapprad (-1 = spolstapeln, 0 = Börja om, 1 = Till live) och
+  // en spolning som samlas ihop innan den skickas.
+  var _btn = -1;
+  DateTime? _seekTo;
+  Timer? _seekTimer;
+  Timer? _second;
+  var _seekRepeats = 0;
+
+  // Hubbens catch-up har ingen längd, så spelaren rapporterar läge 0. Läget
+  // räknas därför här: begärans starttid plus spelad tid.
+  Object? _cuSession;
+  var _cuPlayed = Duration.zero;
+  DateTime? _cuTick;
+  DateTime? _cuAsked;
   String? _shownId;
   List<Channel> _channels = const [];
   var _stripIndex = 0;
@@ -73,6 +88,11 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     _tick = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted && _mode != _Mode.none) setState(() {});
     });
+    _second = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      _trackCatchup();
+      if (_inCatchup && _mode == _Mode.banner) setState(() {});
+    });
     _shownId = _live.id;
     _loadChannels();
     _armHide();
@@ -84,6 +104,8 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     _epg.guideRowsLoaded.removeListener(_onGuide);
     _hide?.cancel();
     _tick?.cancel();
+    _seekTimer?.cancel();
+    _second?.cancel();
     _noticeTimer?.cancel();
     _stripWin.dispose();
     _focus.dispose();
@@ -128,9 +150,16 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   void _armHide([int seconds = 6]) {
     _hide?.cancel();
     _hide = Timer(Duration(seconds: seconds), () {
-      if (mounted && _mode == _Mode.banner) {
-        setState(() => _mode = _Mode.none);
+      if (!mounted || _mode != _Mode.banner) return;
+      // Pausad catch-up eller pågående spolning: stapeln står kvar.
+      if (_inCatchup && (!_playing || _seekTo != null)) {
+        _armHide();
+        return;
       }
+      setState(() {
+        _mode = _Mode.none;
+        _btn = -1;
+      });
     });
   }
 
@@ -212,6 +241,159 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     }));
   }
 
+  // ---------- Catch-up ----------
+
+  bool get _playing => _playback.controller?.value.isPlaying ?? false;
+
+  /// Räknar spelad tid i den pågående begäran och fortsätter (eller går till
+  /// live) när begäran är slut: den innehåller bara det som sänts när den
+  /// ställdes.
+  void _trackCatchup() {
+    final s = _playback.catchup;
+    final now = DateTime.now();
+    if (s == null) {
+      _cuSession = null;
+      return;
+    }
+    if (!identical(s, _cuSession)) {
+      _cuSession = s;
+      _cuPlayed = Duration.zero;
+      _cuAsked = now;
+      _cuTick = now;
+      return;
+    }
+    final v = _playback.controller?.value;
+    final last = _cuTick ?? now;
+    _cuTick = now;
+    if (v != null && v.isInitialized && v.isPlaying && !v.isBuffering) {
+      _cuPlayed += now.difference(last);
+    }
+    final asked = _cuAsked;
+    if (_seekTo == null &&
+        asked != null &&
+        !_playhead.isBefore(asked.subtract(const Duration(seconds: 5)))) {
+      if (now.difference(_playhead) < const Duration(seconds: 90)) {
+        _toLive();
+      } else {
+        _cuSession = null;
+        unawaited(
+            _playback.playCatchup(s.live, _playhead, toProgrammeEnd: false));
+      }
+    }
+  }
+
+  /// Tiden i sändningen som visas nu.
+  DateTime get _playhead {
+    final s = _playback.catchup;
+    if (s == null) return DateTime.now();
+    return s.requestStart
+        .add(identical(s, _cuSession) ? _cuPlayed : Duration.zero)
+        .toLocal();
+  }
+
+  void _catchupKey(
+      bool left, bool right, bool up, bool down, bool ok, bool repeat) {
+    _mode = _Mode.banner;
+    _armHide();
+    if (left || right) {
+      if (_btn >= 0) {
+        if (!repeat) _btn = right ? 1 : 0;
+        return;
+      }
+      // Håll inne: 30 s, sedan 1 min, sedan 5 min per steg.
+      _seekRepeats = repeat ? _seekRepeats + 1 : 0;
+      final step = _seekRepeats < 6
+          ? 30
+          : _seekRepeats < 16
+              ? 60
+              : 300;
+      final now = DateTime.now();
+      final oldest = now.subtract(Duration(days: _live.catchupDays));
+      var t =
+          (_seekTo ?? _playhead).add(Duration(seconds: right ? step : -step));
+      if (t.isBefore(oldest)) t = oldest;
+      if (t.isAfter(now)) t = now;
+      _seekTo = t;
+      _seekTimer?.cancel();
+      _seekTimer = Timer(const Duration(milliseconds: 700), _commitSeek);
+    } else if (repeat) {
+      return;
+    } else if (ok) {
+      if (_btn == 0) {
+        _startOver();
+      } else if (_btn == 1) {
+        _toLive();
+      } else {
+        unawaited(_playback.togglePlayPause().then((_) {
+          if (mounted) setState(() {});
+        }));
+      }
+    } else if (down) {
+      if (_btn < 0) {
+        _btn = 0;
+      } else {
+        _btn = -1;
+        _openStrip();
+      }
+    } else if (up) {
+      if (_btn >= 0) {
+        _btn = -1;
+      } else {
+        _openSchedule();
+      }
+    }
+  }
+
+  /// Skickar den samlade spolningen. Bortom live = kanalens livesändning.
+  void _commitSeek() {
+    final t = _seekTo;
+    final s = _playback.catchup;
+    if (t == null || s == null || !mounted) return;
+    if (DateTime.now().difference(t) < const Duration(seconds: 90)) {
+      _toLive();
+      return;
+    }
+    // Leverantörens arkiv börjar på hel minut: spolningen landar på närmaste
+    // minut, och alltid minst en minut åt det håll man spolade.
+    final here = _playhead;
+    var at = DateTime(
+        t.year, t.month, t.day, t.hour, t.minute + (t.second >= 30 ? 1 : 0));
+    final hereMin =
+        DateTime(here.year, here.month, here.day, here.hour, here.minute);
+    if (t.isAfter(here) && !at.isAfter(here)) {
+      at = hereMin.add(const Duration(minutes: 1));
+    } else if (t.isBefore(here) && !at.isBefore(hereMin)) {
+      at = hereMin.subtract(Duration(minutes: here.second < 20 ? 1 : 0));
+    }
+    if (DateTime.now().difference(at) < const Duration(seconds: 90)) {
+      _toLive();
+      return;
+    }
+    final done = _playback.playCatchup(s.live, at, toProgrammeEnd: false);
+    unawaited(done.whenComplete(() {
+      if (!mounted) return;
+      setState(() => _seekTo = null);
+    }));
+  }
+
+  void _toLive() {
+    _seekTo = null;
+    _btn = -1;
+    _armHide(8);
+    unawaited(_playback.backToLive());
+  }
+
+  void _startOver() {
+    final p = gmProgramAt(_epg, _live, _seekTo ?? _playhead);
+    if (p == null) {
+      _say('Ingen programtid att börja om från.');
+      return;
+    }
+    _seekTo = null;
+    _btn = -1;
+    unawaited(_playback.playCatchup(_live, p.start, toProgrammeEnd: false));
+  }
+
   // ---------- Fjärrkontroll ----------
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -238,12 +420,13 @@ class _GmPlayerViewState extends State<GmPlayerView> {
       switch (_mode) {
         case _Mode.none:
         case _Mode.banner:
-          if (up && !repeat) {
+          if (_inCatchup) {
+            _catchupKey(left, right, up, down, ok, repeat);
+          } else if (up && !repeat) {
             _openSchedule();
           } else if (down && !repeat) {
             _openStrip();
           } else if (ok && !repeat) {
-            if (_inCatchup) unawaited(_playback.togglePlayPause());
             _mode = _Mode.banner;
             _armHide();
           }
@@ -312,14 +495,22 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                   child: GmCanvas(
                     color: Colors.transparent,
                     child: Stack(children: [
-                      if (_mode == _Mode.strip || _mode == _Mode.schedule)
+                      if (_mode == _Mode.strip ||
+                          _mode == _Mode.schedule ||
+                          (_mode == _Mode.banner && _inCatchup))
                         const Positioned(
                             left: 0,
                             right: 0,
                             bottom: 0,
                             height: 520,
                             child: _Shade()),
-                      if (_mode == _Mode.banner)
+                      if (_mode == _Mode.banner && _inCatchup)
+                        Positioned(
+                            left: 80,
+                            right: 80,
+                            bottom: 60,
+                            child: _seekPanel()),
+                      if (_mode == _Mode.banner && !_inCatchup)
                         Positioned(right: 60, top: 184, child: _banner()),
                       if (_mode == _Mode.strip) ..._strip(),
                       if (_mode == _Mode.schedule) ..._schedule(),
@@ -411,6 +602,123 @@ class _GmPlayerViewState extends State<GmPlayerView> {
           const SizedBox(height: 10),
           Text('▼ KANALER',
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
+        ]),
+      ]),
+    );
+  }
+
+  /// Catch-up: spolstapel med programmets start och slut, läget nu, hur
+  /// långt efter live man ligger, och knapparna Börja om / Till live.
+  Widget _seekPanel() {
+    final c = _live;
+    final now = DateTime.now();
+    final at = _seekTo ?? _playhead;
+    final p = gmProgramAt(_epg, c, at);
+    final start = p?.start ?? at.subtract(const Duration(minutes: 30));
+    final stop = p?.stop ?? at.add(const Duration(minutes: 30));
+    final behind = now.difference(at);
+    final lag = behind.inMinutes >= 60
+        ? '−${behind.inHours} tim ${behind.inMinutes % 60} min'
+        : behind.inMinutes >= 1
+            ? '−${behind.inMinutes} min'
+            : '−${behind.inSeconds} s';
+    final frac = gmProgressOf(start, stop, at);
+    // Var live ligger på stapeln (om programmet pågår än).
+    final liveFrac = now.isBefore(stop) ? gmProgressOf(start, stop, now) : 1.0;
+    Widget button(int i, String text) => Container(
+          margin: const EdgeInsets.only(right: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+          decoration: BoxDecoration(
+              color: _btn == i ? gmFocusYellow : gmChip,
+              borderRadius: BorderRadius.circular(24)),
+          child: Text(text,
+              style: gmStyle(22,
+                  weight: FontWeight.w600, color: _btn == i ? gmInk : gmText)),
+        );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(26, 20, 26, 20),
+      decoration: BoxDecoration(
+          color: const Color(0xE60E1C2B),
+          borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          SizedBox(
+              width: 110,
+              child: GmLogo(c.logoUrl, name: c.name, height: 56, size: 20)),
+          const SizedBox(width: 20),
+          Expanded(
+            child: Text(p?.title ?? c.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: gmStyle(34, weight: FontWeight.w700, color: gmAccent)),
+          ),
+          const SizedBox(width: 16),
+          const GmTag('↺ CATCH-UP',
+              size: 17, color: gmPast, textColor: gmInk, bold: true),
+          const SizedBox(width: 12),
+          GmTag(
+              _seekTo != null
+                  ? 'Spolar'
+                  : _playing
+                      ? '▶ Spelar'
+                      : '❚❚ Pausad',
+              size: 17),
+          const SizedBox(width: 12),
+          Text('$lag efter live',
+              style:
+                  gmStyle(24, weight: FontWeight.w700, color: gmFocusYellow)),
+        ]),
+        const SizedBox(height: 16),
+        Row(children: [
+          Text(gmClock(start), style: gmStyle(22, color: gmSoft)),
+          const SizedBox(width: 16),
+          Expanded(
+            child: LayoutBuilder(builder: (context, box) {
+              final w = box.maxWidth;
+              return SizedBox(
+                height: 30,
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 11,
+                      child: GmProgress(liveFrac,
+                          height: 8,
+                          color: const Color(0x66FFFFFF),
+                          track: const Color(0x2EFFFFFF))),
+                  Positioned(
+                      left: 0,
+                      width: w * frac,
+                      top: 11,
+                      child: const GmProgress(1, height: 8)),
+                  Positioned(
+                    left: (w * frac - 11).clamp(0.0, w - 22),
+                    top: 4,
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                          color: _btn < 0 ? gmFocusYellow : gmText,
+                          shape: BoxShape.circle),
+                    ),
+                  ),
+                ]),
+              );
+            }),
+          ),
+          const SizedBox(width: 16),
+          Text(gmClock(stop), style: gmStyle(22, color: gmSoft)),
+        ]),
+        const SizedBox(height: 14),
+        Row(children: [
+          button(0, 'Börja om'),
+          // Catch-up ligger alltid efter live; knappen finns bara här.
+          if (behind > const Duration(seconds: 90)) button(1, 'Till live'),
+          const Spacer(),
+          Text(
+              '${gmDayLabel(at, now)} ${gmClock(at)}   ◀ ▶ spola   OK paus   '
+              '▼ knappar',
+              style: gmStyle(19, weight: FontWeight.w600, color: gmDim)),
         ]),
       ]),
     );

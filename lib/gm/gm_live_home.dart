@@ -25,6 +25,7 @@ import '../services/playlist_manager.dart';
 import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
 import 'gm_guide_screen.dart';
+import 'gm_kids_screen.dart';
 import 'gm_play.dart';
 import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
@@ -274,6 +275,8 @@ class _GmLiveHomeState extends State<GmLiveHome> {
         _push(const GmSportScreen());
       case 'ppv':
         _push(const GmSportScreen(ppvOnly: true));
+      case 'barn':
+        _push(const GmKidsScreen());
       default:
         final section = GmSection.values.byName(id);
         _section = section;
@@ -534,7 +537,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
               final item = _popular[i];
               return Align(
                 alignment: Alignment.topLeft,
-                child: _PopularCard(
+                child: GmProgramCard(
                   channel: item.channel,
                   program: item.program,
                   live: item.live,
@@ -602,103 +605,6 @@ class _HeroShade extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Kort i "Populärt på TV just nu": programbild 340×191, titel, tid, kanal.
-class _PopularCard extends StatelessWidget {
-  const _PopularCard(
-      {required this.channel,
-      required this.program,
-      required this.live,
-      required this.now,
-      required this.focused,
-      required this.onTap});
-  final Channel channel;
-  final EpgProgram? program;
-  final bool live;
-  final DateTime now;
-  final bool focused;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = program;
-    final title = p?.title ?? channel.name;
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: 340,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              height: 191,
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                    color: focused ? gmText : Colors.transparent, width: 4),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    GmImage(p?.extra?.image,
-                        cacheWidth: 340, fallback: GmPlate(title)),
-                    if (p != null)
-                      Positioned(
-                          top: 12,
-                          left: 12,
-                          child: live
-                              ? const GmTag.live(size: 16)
-                              : const GmTag('SNART', size: 16)),
-                    if (p != null && live)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: GmProgress(gmProgressOf(p.start, p.stop, now),
-                            radius: 0, track: const Color(0x33FFFFFF)),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: gmStyle(26, weight: FontWeight.w600, color: gmAccent)),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                      p == null
-                          ? ''
-                          : live
-                              ? '${gmClock(p.start)}–${gmClock(p.stop)} · '
-                                  '${gmLeft(p.stop, now)}'
-                              : '${gmDayLabel(p.start, now)} ${gmClock(p.start)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: gmStyle(19, color: gmMuted)),
-                ),
-                const SizedBox(width: 10),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 130),
-                  child: Text(channel.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: gmStyle(19, weight: FontWeight.w700)),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

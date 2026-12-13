@@ -2171,7 +2171,10 @@ class PlaybackService extends ChangeNotifier {
         debugPrint('Catchup: programme ended, paused');
         unawaited(c.pause());
         notifyListeners();
-      } else if (v.isCompleted) {
+      } else if (v.isCompleted &&
+          // Vesper GM: hubbens catch-up har ingen längd (längd 0 = "slut"
+          // direkt); GM-överlägget håller själv reda på läget.
+          !(kGmBuild && v.duration < const Duration(seconds: 5))) {
         c.removeListener(listener);
         unawaited(_continueCatchup(s, v.position));
       }

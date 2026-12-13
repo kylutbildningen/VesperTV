@@ -10,6 +10,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/channel.dart';
+import '../models/epg_program.dart';
+
 const gmBg = Color(0xFF06101A);
 const gmText = Color(0xFFEEF4F8);
 const gmSoft = Color(0xFFDCE6EE);
@@ -586,4 +589,102 @@ String gmDayLabel(DateTime day, DateTime now) {
   if (n == -1) return 'Igår';
   if (n == 1) return 'Imorgon';
   return '${_gmDays[a.weekday - 1]} ${a.day}/${a.month}';
+}
+
+/// Kort i "Populärt på TV just nu": programbild 340×191, titel, tid, kanal.
+class GmProgramCard extends StatelessWidget {
+  const GmProgramCard(
+      {super.key,
+      required this.channel,
+      required this.program,
+      required this.live,
+      required this.now,
+      required this.focused,
+      this.onTap});
+  final Channel channel;
+  final EpgProgram? program;
+  final bool live;
+  final DateTime now;
+  final bool focused;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = program;
+    final title = p?.title ?? channel.name;
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 340,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              height: 191,
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color: focused ? gmText : Colors.transparent, width: 4),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    GmImage(p?.extra?.image,
+                        cacheWidth: 340, fallback: GmPlate(title)),
+                    if (p != null)
+                      Positioned(
+                          top: 12,
+                          left: 12,
+                          child: live
+                              ? const GmTag.live(size: 16)
+                              : const GmTag('SNART', size: 16)),
+                    if (p != null && live)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: GmProgress(gmProgressOf(p.start, p.stop, now),
+                            radius: 0, track: const Color(0x33FFFFFF)),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: gmStyle(26, weight: FontWeight.w600, color: gmAccent)),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                      p == null
+                          ? ''
+                          : live
+                              ? '${gmClock(p.start)}–${gmClock(p.stop)} · '
+                                  '${gmLeft(p.stop, now)}'
+                              : '${gmDayLabel(p.start, now)} ${gmClock(p.start)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: gmStyle(19, color: gmMuted)),
+                ),
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 130),
+                  child: Text(channel.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: gmStyle(19, weight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

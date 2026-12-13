@@ -248,3 +248,13 @@ bool gmCanCatchup(Channel c, EpgProgram p, DateTime now) =>
     c.hasCatchup &&
     p.start.isBefore(now) &&
     p.start.isAfter(now.subtract(Duration(days: c.catchupDays)));
+
+/// Barnkanalerna: listans grupp "Barn" (hubbens kategori) om den finns,
+/// annars de fasta barnkanalerna efter namn.
+List<Channel> gmKidsChannels(List<Channel> all) {
+  final group = all.where((c) => _groupIs(c, 'barn')).toList();
+  if (group.isNotEmpty) return group;
+  return all
+      .where((c) => !gmIsPpv(c) && !gmIsRadio(c) && gmIsKidsChannel(c))
+      .toList();
+}
