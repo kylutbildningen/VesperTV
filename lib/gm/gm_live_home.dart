@@ -18,7 +18,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/channel.dart';
 import '../models/epg_program.dart';
-import '../screens/search_screen.dart';
 import '../screens/settings/settings_menu_screen.dart';
 import '../services/app_exit.dart';
 import '../services/epg_service.dart';
@@ -29,6 +28,7 @@ import 'gm_data.dart';
 import 'gm_guide_screen.dart';
 import 'gm_kids_screen.dart';
 import 'gm_play.dart';
+import 'gm_search_screen.dart';
 import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
 import 'gm_vod_screen.dart';
@@ -300,7 +300,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     final id = gmRailItems[index].id;
     switch (id) {
       case 'sok':
-        _push(const SearchScreen(initialScope: 'TV'));
+        _push(const GmSearchScreen());
       case 'installningar':
         _push(const SettingsMenuScreen());
       case 'tabla':

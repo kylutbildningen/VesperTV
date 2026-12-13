@@ -58,6 +58,14 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   List<VideoAudioTrack> _audio = const [];
   List<SubtitleTrack> _subs = const [];
+
+  /// Tittarens val av undertext (grupp, spår), null = av. Spelarens egen lista
+  /// hinner inte alltid visa valet direkt efter bytet.
+  (int, int)? _subPick;
+  var _subPicked = false;
+
+  bool _subOn(SubtitleTrack t) =>
+      _subPicked ? (t.group, t.track) == _subPick : t.selected;
   var _menuIndex = 0;
   String? _notice;
   Timer? _noticeTimer;
@@ -101,6 +109,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     if (identical(c, _c)) return;
     _c?.removeListener(_onValue);
     _c = c;
+    _subPicked = false;
     c?.addListener(_onValue);
     _onValue();
   }
@@ -337,7 +346,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         _mode = _Mode.audio;
       case 1:
         if (_subs.isEmpty) return _say('Filen har inga undertexter.');
-        final i = _subs.indexWhere((t) => t.selected);
+        final i = _subs.indexWhere(_subOn);
         _menuIndex = i < 0 ? 0 : i + 1;
         _mode = _Mode.subs;
       case 2:
@@ -360,7 +369,10 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         if (mounted) setState(() => _audio = tracks);
       } else {
         final id = SubtitleTracks.playerIdOf(c);
-        await SubtitleTracks.select(id, i == 0 ? null : _subs[i - 1]);
+        final pick = i == 0 ? null : _subs[i - 1];
+        await SubtitleTracks.select(id, pick);
+        _subPick = pick == null ? null : (pick.group, pick.track);
+        _subPicked = true;
         final subs = await SubtitleTracks.list(id);
         if (mounted) {
           setState(() => _subs = [
@@ -477,7 +489,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         : (at.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0);
     final buffering = _v?.isBuffering ?? false;
     final audio = _audio.where((t) => t.isSelected).firstOrNull;
-    final sub = _subs.where((t) => t.selected).firstOrNull;
+    final sub = _subs.where(_subOn).firstOrNull;
     return Container(
       padding: const EdgeInsets.fromLTRB(26, 20, 26, 20),
       decoration: BoxDecoration(
@@ -573,8 +585,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final rows = audio
         ? [for (final t in _audio) (_audioName(t, long: true), t.isSelected)]
         : [
-            ('Av', !_subs.any((t) => t.selected)),
-            for (final t in _subs) (_subName(t, long: true), t.selected)
+            ('Av', !_subs.any(_subOn)),
+            for (final t in _subs) (_subName(t, long: true), _subOn(t))
           ];
     final first = (_menuIndex - 7).clamp(0, 999);
     return Container(
