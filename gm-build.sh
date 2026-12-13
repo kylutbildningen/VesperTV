@@ -65,6 +65,22 @@ ls -lh "$APK" | awk '{print "APK: " $NF " (" $5 ")"}'
 if [ -n "$TV_ADDR" ]; then
   ADB="${GM_ADB:-$HOME/moonfin-gm/gm-adb.sh}"
   "$ADB" connect "$TV_ADDR"
+  # Installera bara när boxen är ledig: Vesper GM framme utan uppspelning, eller hemskärmen.
+  # Används den till något annat: vänta och försök igen var tionde minut (GM_WAIT_MIN ändrar det).
+  box_free() {
+    local focus playing
+    focus=$("$ADB" -s "$TV_ADDR" shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus || true)
+    playing=$("$ADB" -s "$TV_ADDR" shell dumpsys audio 2>/dev/null | grep -cE "AudioTrack.*state:(started|paused)" || true)
+    case "$focus" in
+      *"$APP_ID"/*) [ "${playing:-0}" = "0" ] ;;
+      *launcher*|*Launcher*) return 0 ;;
+      *) return 1 ;;
+    esac
+  }
+  until box_free; do
+    echo "Boxen används ($(date +%H:%M)): väntar ${GM_WAIT_MIN:-10} min innan nästa försök."
+    sleep $(( ${GM_WAIT_MIN:-10} * 60 ))
+  done
   "$ADB" -s "$TV_ADDR" install -r "$REPO/$APK"
   "$ADB" -s "$TV_ADDR" shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null
 else
