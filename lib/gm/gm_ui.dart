@@ -218,62 +218,108 @@ class GmRailItem {
   final IconData icon;
 }
 
-/// Hubbens grupper som ikoner, som i designen.
+/// Menyvalen. "sverige" är avdelningen Program (vanliga kanaler).
 const gmRailItems = [
   GmRailItem('sok', 'Sök', Icons.search),
   GmRailItem('hem', 'Hem', Icons.home_outlined),
   GmRailItem('tabla', 'Tablå', Icons.menu),
-  GmRailItem('sverige', 'Sverige', Icons.tv),
-  GmRailItem('film', 'Film', Icons.movie_outlined),
+  GmRailItem('sverige', 'Program', Icons.tv),
+  GmRailItem('film', 'Filmer', Icons.movie_outlined),
   GmRailItem('barn', 'Barn', Icons.child_care),
   GmRailItem('sport', 'Sport', Icons.sports_soccer),
   GmRailItem('ppv', 'PPV', Icons.receipt_long_outlined),
   GmRailItem('installningar', 'Inställningar', Icons.settings_outlined),
 ];
 
-/// Menyraden: 112 bred, ikoner 64×56. [selected] = sidan man är på,
-/// [focused] = var fjärrkontrollen står (null = inte i menyn).
+int gmRailIndexOf(String id) {
+  final i = gmRailItems.indexWhere((e) => e.id == id);
+  return i < 0 ? 1 : i;
+}
+
+/// Sidomenyn. I vila en smal rad med ikoner (112 bred); när fjärrkontrollen
+/// står i den ([focused] != null) fälls den ut över innehållet med ikon och
+/// text på mörk, halvgenomskinlig botten som tonar ut åt höger.
+/// [selected] = sidan man är på (turkos list).
 class GmRail extends StatelessWidget {
   const GmRail(
       {super.key,
       required this.selected,
       required this.focused,
       required this.onTap,
-      this.showMark = true});
+      this.profile = ''});
   final String selected;
   final int? focused;
   final void Function(int index) onTap;
-  final bool showMark;
+  final String profile;
+
+  static const _open = 580.0;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 112,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 150),
-        child: Column(
-          children: [
-            if (showMark) ...[
-              Container(
-                width: 52,
-                height: 52,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                    color: Color(0xFF8E3A8C), shape: BoxShape.circle),
-                child: Text('V', style: gmStyle(24, weight: FontWeight.w700)),
-              ),
-              const SizedBox(height: 22),
+    final open = focused != null;
+    const time = Duration(milliseconds: 150);
+    final name = profile.trim().isEmpty ? 'Vesper GM' : profile.trim();
+    Widget label(String text, {bool strong = false, Color color = gmText}) =>
+        AnimatedOpacity(
+          opacity: open ? 1 : 0,
+          duration: time,
+          child: Text(text,
+              softWrap: false,
+              style: gmStyle(24,
+                  weight: strong ? FontWeight.w700 : FontWeight.w500,
+                  color: color)),
+        );
+    return AnimatedContainer(
+      duration: time,
+      curve: Curves.easeOut,
+      width: open ? _open : 112,
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [
+          Color.fromRGBO(4, 11, 18, open ? .98 : 0),
+          Color.fromRGBO(4, 11, 18, open ? .96 : 0),
+          const Color(0x00040B12),
+        ], stops: const [
+          0,
+          .66,
+          1
+        ]),
+      ),
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: _open,
+        maxWidth: _open,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 120, left: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  margin: const EdgeInsets.only(left: 4, right: 22),
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                      color: Color(0xFF8E3A8C), shape: BoxShape.circle),
+                  child: Text(name.substring(0, 1).toUpperCase(),
+                      style: gmStyle(26, weight: FontWeight.w700)),
+                ),
+                label(name, strong: true),
+              ]),
+              const SizedBox(height: 26),
+              for (var i = 0; i < gmRailItems.length; i++)
+                _RailButton(
+                  item: gmRailItems[i],
+                  active: gmRailItems[i].id == selected,
+                  focused: focused == i,
+                  label: label(gmRailItems[i].label,
+                      strong: gmRailItems[i].id == selected,
+                      color: gmRailItems[i].id == selected ? gmAccent : gmText),
+                  onTap: () => onTap(i),
+                ),
             ],
-            for (var i = 0; i < gmRailItems.length; i++) ...[
-              _RailButton(
-                item: gmRailItems[i],
-                active: gmRailItems[i].id == selected,
-                focused: focused == i,
-                onTap: () => onTap(i),
-              ),
-              const SizedBox(height: 22),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -285,10 +331,12 @@ class _RailButton extends StatelessWidget {
       {required this.item,
       required this.active,
       required this.focused,
+      required this.label,
       required this.onTap});
   final GmRailItem item;
   final bool active;
   final bool focused;
+  final Widget label;
   final VoidCallback onTap;
 
   @override
@@ -296,55 +344,39 @@ class _RailButton extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
+      child: Container(
+        width: 330,
+        height: 60,
+        margin: const EdgeInsets.only(bottom: 18),
+        decoration: BoxDecoration(
+          color: focused ? const Color(0x33FFFFFF) : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+              color: focused ? gmText : Colors.transparent, width: 3),
+        ),
+        child: Row(children: [
           Container(
-            width: 64,
-            height: 56,
+            width: 4,
+            height: 38,
+            margin: const EdgeInsets.only(right: 11),
             decoration: BoxDecoration(
-              color: active ? const Color(0x294FD1C5) : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                  color: focused ? gmText : Colors.transparent, width: 3),
-            ),
-            child: Icon(item.icon, size: 34, color: active ? gmAccent : gmSoft),
+                color: active ? gmAccent : Colors.transparent,
+                borderRadius: BorderRadius.circular(2)),
           ),
-          if (active)
-            Positioned(
-              left: 0,
-              top: 8,
-              bottom: 8,
-              child: Container(
-                width: 4,
-                decoration: BoxDecoration(
-                    color: gmAccent, borderRadius: BorderRadius.circular(2)),
-              ),
-            ),
-          // Namnet visas bredvid ikonen när fjärrkontrollen står på den.
-          if (focused)
-            Positioned(
-              left: 76,
-              top: 8,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                    color: gmPanel,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: gmChipSolid, width: 2)),
-                child: Text(item.label,
-                    softWrap: false,
-                    style: gmStyle(21, weight: FontWeight.w600)),
-              ),
-            ),
-        ],
+          SizedBox(
+              width: 40,
+              child:
+                  Icon(item.icon, size: 34, color: active ? gmAccent : gmSoft)),
+          const SizedBox(width: 26),
+          label,
+        ]),
       ),
     );
   }
 }
 
-/// Kanalkortet i raden: logga, nummer, nu, förlopp, nästa. 250×168.
+/// Kanalkortet i raden, 250×168: loggan direkt på kortet (ingen ruta), nu,
+/// förlopp med tid kvar till höger, nästa.
 class GmChannelCard extends StatelessWidget {
   const GmChannelCard(
       {super.key,
@@ -355,6 +387,7 @@ class GmChannelCard extends StatelessWidget {
       required this.next,
       required this.progress,
       required this.focused,
+      this.left = '',
       this.onTap});
   final String name;
   final String? logoUrl;
@@ -362,6 +395,9 @@ class GmChannelCard extends StatelessWidget {
   final String now;
   final String next;
   final double? progress;
+
+  /// Tid kvar, till höger om förloppsraden ("27 min").
+  final String left;
   final bool focused;
   final VoidCallback? onTap;
 
@@ -370,17 +406,12 @@ class GmChannelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nameText = Text(name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
-        style: gmStyle(30, weight: FontWeight.w800));
     return GestureDetector(
       onTap: onTap,
       child: Container(
         width: width,
         height: height,
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
         decoration: BoxDecoration(
           color: gmChanCard,
           borderRadius: BorderRadius.circular(14),
@@ -391,43 +422,69 @@ class GmChannelCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: 50,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 4, left: 18),
-                      child: GmImage(logoUrl,
-                          fit: BoxFit.contain,
-                          cacheWidth: 240,
-                          fallback: Center(child: nameText)),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 36,
-                    child: Text(number,
-                        textAlign: TextAlign.right,
-                        style:
-                            gmStyle(18, weight: FontWeight.w600, color: gmDim)),
-                  ),
-                ],
-              ),
+              height: 70,
+              child: Stack(children: [
+                Positioned.fill(
+                    child: GmLogo(logoUrl, name: name, height: 70, size: 28)),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: Text(number,
+                      style:
+                          gmStyle(17, weight: FontWeight.w600, color: gmDim)),
+                ),
+              ]),
             ),
             const Spacer(),
             Text(now,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: gmStyle(19, weight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            GmProgress(progress ?? 0),
-            const SizedBox(height: 8),
+            const SizedBox(height: 5),
+            Row(children: [
+              Expanded(child: GmProgress(progress ?? 0)),
+              if (left.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                Text(left,
+                    style: gmStyle(16, weight: FontWeight.w600, color: gmDim)),
+              ],
+            ]),
+            const SizedBox(height: 4),
             Text(next,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: gmStyle(18, color: gmDim)),
+                style: gmStyle(17, color: gmDim)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Kanal- eller ligalogga direkt på underlaget: centrerad, bibehållna
+/// proportioner, ingen ruta. Saknas loggan visas namnet.
+class GmLogo extends StatelessWidget {
+  const GmLogo(this.url,
+      {super.key, required this.name, required this.height, this.size = 26});
+  final String? url;
+  final String name;
+  final double height;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SizedBox(
+        height: height,
+        child: GmImage(url,
+            fit: BoxFit.contain,
+            cacheWidth: (height * 4).round(),
+            fallback: Center(
+                child: Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: gmStyle(size, weight: FontWeight.w800)))),
       ),
     );
   }
@@ -438,14 +495,20 @@ String gmTwo(int v) => v.toString().padLeft(2, '0');
 /// 19:30
 String gmClock(DateTime t) => '${gmTwo(t.hour)}:${gmTwo(t.minute)}';
 
-/// "26 min kvar" / "1 h 40 min kvar"
-String gmLeft(DateTime stop, DateTime now) {
-  final m = stop.difference(now).inMinutes;
-  if (m <= 0) return 'slutar nu';
-  if (m < 60) return '$m min kvar';
-  final h = m ~/ 60, r = m % 60;
-  return r == 0 ? '$h h kvar' : '$h h $r min kvar';
+/// Tid kvar, kort: "<1 min", "27 min", "1 tim 5 min".
+String gmShort(DateTime stop, DateTime now) {
+  final secs = stop.difference(now).inSeconds;
+  final m = (secs / 60).ceil();
+  if (secs <= 60) return '<1 min';
+  if (m < 60) return '$m min';
+  return '${m ~/ 60} tim${m % 60 > 0 ? ' ${m % 60} min' : ''}';
 }
+
+/// "27 min kvar" / "1 tim 5 min kvar"
+String gmLeft(DateTime stop, DateTime now) => '${gmShort(stop, now)} kvar';
+
+/// Nedräkning till en start: "om 12 min", "om 2 tim 5 min".
+String gmIn(DateTime start, DateTime now) => 'om ${gmShort(start, now)}';
 
 /// Andel av programmet som har gått.
 double gmProgressOf(DateTime start, DateTime stop, DateTime now) {

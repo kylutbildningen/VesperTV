@@ -22,9 +22,11 @@ import '../screens/settings/settings_menu_screen.dart';
 import '../services/app_exit.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
+import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
 import 'gm_guide_screen.dart';
 import 'gm_play.dart';
+import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
 
 enum _Zone { rail, channels, popular }
@@ -268,6 +270,10 @@ class _GmLiveHomeState extends State<GmLiveHome> {
         _push(const SettingsMenuScreen());
       case 'tabla':
         _push(GmGuideScreen(initialChannel: _focusedChannel));
+      case 'sport':
+        _push(const GmSportScreen());
+      case 'ppv':
+        _push(const GmSportScreen(ppvOnly: true));
       default:
         final section = GmSection.values.byName(id);
         _section = section;
@@ -285,12 +291,14 @@ class _GmLiveHomeState extends State<GmLiveHome> {
   }
 
   void _push(Widget page) {
+    // En GM-sida kan lämnas med ett menyval: då öppnas det valet härifrån.
     Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => page))
-        .then((_) {
+        .push(MaterialPageRoute<Object?>(builder: (_) => page))
+        .then((picked) {
       if (!mounted) return;
       _focus.requestFocus();
       _recompute();
+      if (picked is String) _openRail(gmRailIndexOf(picked));
     });
   }
 
@@ -378,6 +386,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
                 child: GmRail(
                   selected: _section.name,
                   focused: _zone == _Zone.rail ? _railIndex : null,
+                  profile: context.read<ViewerProfileService>().active.name,
                   onTap: (i) {
                     _zone = _Zone.rail;
                     _openRail(i);
@@ -475,6 +484,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
           number: c.number?.toString() ?? '',
           now: p == null ? c.name : '${gmClock(p.start)} ${p.title}',
           next: n == null ? '' : '${gmClock(n.start)} ${n.title}',
+          left: p == null ? '' : gmShort(p.stop, now),
           progress: p == null ? null : gmProgressOf(p.start, p.stop, now),
           focused: focused,
           onTap: () {

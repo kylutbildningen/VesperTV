@@ -312,7 +312,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                   child: GmCanvas(
                     color: Colors.transparent,
                     child: Stack(children: [
-                      if (_mode != _Mode.none)
+                      if (_mode == _Mode.strip || _mode == _Mode.schedule)
                         const Positioned(
                             left: 0,
                             right: 0,
@@ -320,7 +320,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                             height: 520,
                             child: _Shade()),
                       if (_mode == _Mode.banner)
-                        Positioned(left: 80, bottom: 60, child: _banner()),
+                        Positioned(right: 60, top: 184, child: _banner()),
                       if (_mode == _Mode.strip) ..._strip(),
                       if (_mode == _Mode.schedule) ..._schedule(),
                       if (_notice != null)
@@ -347,24 +347,16 @@ class _GmPlayerViewState extends State<GmPlayerView> {
         _inCatchup ? gmProgramAt(_epg, c, at) : _epg.getCurrentProgram(c.epgId);
     final next = _inCatchup ? null : _epg.getNextProgram(c.epgId);
     return Container(
-      width: 1100,
-      padding: const EdgeInsets.all(24),
+      width: 864,
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
           color: const Color(0xE60E1C2B),
           borderRadius: BorderRadius.circular(16)),
       child: Row(children: [
         SizedBox(
-            width: 170,
-            height: 100,
-            child: GmImage(c.logoUrl,
-                fit: BoxFit.contain,
-                cacheWidth: 340,
-                fallback: Center(
-                    child: Text(c.name,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        style: gmStyle(26, weight: FontWeight.w800))))),
-        const SizedBox(width: 26),
+            width: 140,
+            child: GmLogo(c.logoUrl, name: c.name, height: 92, size: 24)),
+        const SizedBox(width: 22),
         Expanded(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -388,7 +380,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
             Text(p?.title ?? 'Ingen programinformation',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: gmStyle(38, weight: FontWeight.w700, color: gmAccent)),
+                style: gmStyle(34, weight: FontWeight.w700, color: gmAccent)),
             const SizedBox(height: 10),
             if (p != null && !_inCatchup) ...[
               GmProgress(gmProgressOf(p.start, p.stop, now), height: 8),
@@ -471,11 +463,15 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                   logoUrl: ch.logoUrl,
                   number: ch.number?.toString() ?? '',
                   now: cp?.title ?? ch.name,
-                  next: cp == null
-                      ? ''
-                      : ch.id == _live.id
-                          ? 'Visas nu · ${gmLeft(cp.stop, now)}'
-                          : gmLeft(cp.stop, now),
+                  next: () {
+                    final nx = _epg.getNextProgram(ch.epgId);
+                    return ch.id == _live.id
+                        ? 'Visas nu'
+                        : nx == null
+                            ? ''
+                            : '${gmClock(nx.start)} ${nx.title}';
+                  }(),
+                  left: cp == null ? '' : gmShort(cp.stop, now),
                   progress:
                       cp == null ? null : gmProgressOf(cp.start, cp.stop, now),
                   focused: focused,

@@ -21,12 +21,13 @@ import '../models/channel.dart';
 import '../models/epg_program.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
+import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
 import 'gm_epg_extra.dart';
 import 'gm_play.dart';
 import 'gm_ui.dart';
 
-enum _Zone { buttons, pills, grid }
+enum _Zone { rail, buttons, pills, grid }
 
 class GmGuideScreen extends StatefulWidget {
   const GmGuideScreen({super.key, this.initialChannel});
@@ -39,11 +40,12 @@ class GmGuideScreen extends StatefulWidget {
 class _GmGuideScreenState extends State<GmGuideScreen> {
   static const _rows = 8;
   static const _rowH = 66.0;
-  static const _gridLeft = 340.0;
+  static const _left = 140.0;
+  static const _gridLeft = 400.0;
   static const _gridTop = 262.0;
-  static const _gridW = 1540.0;
+  static const _gridW = 1480.0;
   static const _pxPerMin = 8.0; // 30 min = 240 px
-  static const _span = Duration(minutes: 192); // _gridW / _pxPerMin
+  static const _span = Duration(minutes: 185); // _gridW / _pxPerMin
   static const _cats = ['Alla', ...gmCategoryRank];
 
   final _focus = FocusNode(debugLabel: 'gm-guide');
@@ -52,6 +54,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
 
   var _zone = _Zone.grid;
   var _button = 1;
+  var _railIndex = gmRailIndexOf('tabla');
   var _pill = 0;
   String? _group; // null = alla
   List<String> _groups = const [];
@@ -231,15 +234,25 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
                     : 0;
     if (dx == 0 && dy == 0 && !ok) return KeyEventResult.ignored;
     switch (_zone) {
+      case _Zone.rail:
+        _railIndex = (_railIndex + dy).clamp(0, gmRailItems.length - 1);
+        if (dx > 0) _zone = _channels.isEmpty ? _Zone.buttons : _Zone.grid;
+        if (ok) _railOk();
       case _Zone.buttons:
-        if (dx != 0) _button = (_button + dx).clamp(0, 2);
+        if (dx < 0 && _button == 0) {
+          _zone = _Zone.rail;
+        } else if (dx != 0) {
+          _button = (_button + dx).clamp(0, 2);
+        }
         if (dy > 0) _zone = _Zone.pills;
         if (ok) _pressButton();
       case _Zone.pills:
+        final toRail = dx < 0 && _pill == 0;
+        if (toRail) _zone = _Zone.rail;
         if (dx != 0) _pill = (_pill + dx).clamp(0, _cats.length - 1);
         if (dy < 0) _zone = _Zone.buttons;
         if (dy > 0 && _channels.isNotEmpty) _zone = _Zone.grid;
-        if (ok || dx != 0) {
+        if (!toRail && (ok || dx != 0)) {
           _row = 0;
           _top = 0;
           _loadChannels();
@@ -362,11 +375,22 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     }
   }
 
+  void _railOk() {
+    final id = gmRailItems[_railIndex].id;
+    if (id == 'tabla') {
+      _zone = _channels.isEmpty ? _Zone.buttons : _Zone.grid;
+    } else {
+      Navigator.of(context).pop(id);
+    }
+  }
+
   void _back() {
     if (_menuTitle != null) {
       setState(() => _menuTitle = null);
+    } else if (_zone != _Zone.rail) {
+      setState(() => _zone = _Zone.rail);
     } else {
-      Navigator.of(context).maybePop();
+      Navigator.of(context).pop();
     }
   }
 
@@ -381,7 +405,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     final p = c == null ? null : _focused(c);
     final nowX = _x(now);
     return PopScope(
-      canPop: _menuTitle == null,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -393,7 +417,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
           child: Stack(
             children: [
               Positioned(
-                  left: 80,
+                  left: _left,
                   top: 44,
                   child: Text('Tablå',
                       style: gmStyle(44,
@@ -404,8 +428,8 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
                   child: Text(
                       '${gmDayLabel(_focusTime, now)} · ${gmClock(now)}',
                       style: gmStyle(26, color: gmMuted))),
-              Positioned(left: 300, top: 48, child: _buttons(now)),
-              Positioned(left: 80, top: 132, right: 80, child: _pills()),
+              Positioned(left: 360, top: 48, child: _buttons(now)),
+              Positioned(left: _left, top: 132, right: 80, child: _pills()),
               Positioned(
                   left: _gridLeft,
                   top: 212,
@@ -414,15 +438,15 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
                   child: _timeHeader()),
               for (var i = 0; i < _rows && _top + i < _channels.length; i++)
                 Positioned(
-                  left: 80,
+                  left: _left,
                   top: _gridTop + i * _rowH,
-                  width: _gridLeft - 80 + _gridW,
+                  width: _gridLeft - _left + _gridW,
                   height: _rowH - 4,
                   child: _rowOf(_channels[_top + i], _top + i == _row, now),
                 ),
               if (_channels.isEmpty)
                 Positioned(
-                    left: 80,
+                    left: _left,
                     top: _gridTop + 40,
                     child: Text(
                         _manager.isLoading
@@ -438,11 +462,25 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
                   child: const ColoredBox(color: gmLive),
                 ),
               Positioned(
-                  left: 80,
+                  left: _left,
                   right: 80,
                   top: 806,
                   height: 250,
                   child: _detail(c, p, now)),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: GmRail(
+                  selected: 'tabla',
+                  focused: _zone == _Zone.rail ? _railIndex : null,
+                  profile: context.read<ViewerProfileService>().active.name,
+                  onTap: (i) {
+                    _railIndex = i;
+                    _railOk();
+                  },
+                ),
+              ),
               if (_menuTitle != null) Positioned.fill(child: _menu()),
               if (_notice != null)
                 Positioned(
@@ -570,7 +608,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     }
     return Row(children: [
       Container(
-        width: _gridLeft - 80 - 6,
+        width: _gridLeft - _left - 6,
         margin: const EdgeInsets.only(right: 6),
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(

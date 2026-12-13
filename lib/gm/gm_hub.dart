@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Vesper GM: klient mot EPG-hubbens färdiga listor (sports.json och
+// health.json). Hubben bygger sportsändningar med gren, liga och alla kanaler
+// som visar samma match (PPV inräknat); uppspelningen går sedan genom Vespers
+// egen lista. Adresserna ges vid bygget och checkas aldrig in.
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../models/channel.dart';
+
+const String kGmHubUrl = String.fromEnvironment('GM_HUB_URL');
+const String kGmHubRemote = String.fromEnvironment('GM_HUB_REMOTE');
+
+class GmHealth {
+  const GmHealth(this.ok, this.checked);
+  final bool ok;
+  final DateTime checked;
+}
+
+class GmChannelRef {
+  const GmChannelRef(
+      {required this.number,
+      required this.name,
+      required this.tune,
+      required this.logo,
+      required this.start,
+      required this.ppv,
+      required this.token});
+  final int number;
+  final String name;
+
+  /// Kanalnamnet i listan. För PPV är [name] etiketten och detta t.ex.
+  /// "21:00 Djurgården – AIK".
+  final String tune;
+  final String logo;
+  final DateTime? start;
+  final bool ppv;
+  final String token;
+
+  factory GmChannelRef.fromJson(Map<String, dynamic> j) => GmChannelRef(
+        number: (j['number'] as num?)?.toInt() ?? 0,
+        name: j['name'] as String? ?? '',
+        tune: j['tune'] as String? ?? j['name'] as String? ?? '',
+        logo: j['logo'] as String? ?? '',
+        start: DateTime.tryParse(j['start'] as String? ?? '')?.toLocal(),
+        ppv: j['ppv'] == true,
+        token: j['token'] as String? ?? '',
+      );
+
+  /// true = fungerar, false = fungerar inte, null = inte testad (eller bara
+  /// testad före start + 2 min, då PPV ofta visar en platshållare).
+  bool? get healthy {
+    final h = GmHub.instance.health[token];
+    if (h == null) return null;
+    final s = start;
+    if (!h.ok &&
+        s != null &&
+        h.checked.isBefore(s.add(const Duration(minutes: 2)))) {
+      return null;
+    }
+    return h.ok;
+  }
+}
+
+enum GmEventState { live, upcoming, past }
+
+class GmSportEvent {
+  const GmSportEvent(
+      {required this.title,
+      required this.league,
+      required this.sport,
+      required this.start,
+      required this.stop,
+      required this.image,
+      required this.desc,
+      required this.ppv,
+      required this.filler,
+      required this.channels});
+  final String title;
+  final String league;
+  final String sport;
+  final DateTime start;
+  final DateTime stop;
+  final String image;
+  final String desc;
+  final bool ppv;
+
+  /// Kanalens dygnsprogram, inget riktigt event.
+  final bool filler;
+  final List<GmChannelRef> channels;
+
+  factory GmSportEvent.fromJson(Map<String, dynamic> j) => GmSportEvent(
+        title: j['title'] as String? ?? '',
+        league: j['league'] as String? ?? '',
+        sport: j['sport'] as String? ?? 'Övrigt',
+        start: DateTime.parse(j['start'] as String).toLocal(),
+        stop: DateTime.parse(j['stop'] as String).toLocal(),
+        image: j['image'] as String? ?? '',
+        desc: j['desc'] as String? ?? '',
+        ppv: j['ppv'] == true,
+        filler: j['filler'] == true,
+        channels: [
+          for (final c in (j['channels'] as List? ?? const []))
+            GmChannelRef.fromJson(Map<String, dynamic>.from(c as Map)),
+        ],
+      );
+
+  /// Läget räknat från klockan nu, inte från när hubben skrev filen.
+  GmEventState stateAt(DateTime now) => now.isBefore(start)
+      ? GmEventState.upcoming
+      : now.isBefore(stop)
+          ? GmEventState.live
+          : GmEventState.past;
+
+  /// Pågått minst 5 min och alla kanaler testade och fallerade efter
+  /// start + 2 min.
+  bool brokenAt(DateTime now) {
+    if (channels.isEmpty) return false;
+    if (now.difference(start) < const Duration(minutes: 5)) return false;
+    return channels.every((c) => c.healthy == false);
+  }
+}
+
+class GmSports {
+  const GmSports(this.sports, this.events);
+  final List<String> sports;
+  final List<GmSportEvent> events;
+}
+
+class GmHub {
+  GmHub._();
+  static final instance = GmHub._();
+
+  static String _strip(String u) => u.replaceAll(RegExp(r'/+$'), '');
+  static final _local = _strip(kGmHubUrl);
+  static final _remote = _strip(kGmHubRemote);
+  static String _base = _local.isNotEmpty ? _local : _remote;
+  static DateTime? _checked;
+
+  static bool get enabled => _local.isNotEmpty || _remote.isNotEmpty;
+
+  /// Hubben i hemnätet om den svarar snabbt, annars den publika adressen.
+  static Future<String> base() async {
+    if (_remote.isEmpty || _local.isEmpty) return _base;
+    final at = _checked;
+    if (at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 2)) {
+      return _base;
+    }
+    _checked = DateTime.now();
+    try {
+      final res = await http
+          .get(Uri.parse('$_local/out/health.json'))
+          .timeout(const Duration(milliseconds: 1500));
+      _base = res.statusCode == 200 ? _local : _remote;
+    } catch (_) {
+      _base = _remote;
+    }
+    return _base;
+  }
+
+  /// Senaste kanaltester (token -> status).
+  Map<String, GmHealth> health = const {};
+  GmSports? _sports;
+  DateTime? _sportsAt;
+
+  Future<void> loadHealth() async {
+    try {
+      final res = await http
+          .get(Uri.parse('${await base()}/out/health.json'))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return;
+      final data =
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+      health = {
+        for (final e in ((data['channels'] as Map?) ?? const {}).entries)
+          e.key.toString(): GmHealth(
+            (e.value as Map)['ok'] == true,
+            DateTime.fromMillisecondsSinceEpoch(
+                (((e.value as Map)['checked'] as num?) ?? 0).toInt() * 1000),
+          ),
+      };
+    } catch (_) {}
+  }
+
+  /// Rapportera en kanal som trasig (gäller till hubbens nästa lyckade test).
+  Future<bool> reportBroken(String token) async {
+    if (token.isEmpty) return false;
+    try {
+      final res = await http
+          .post(Uri.parse('${await base()}/health/report/$token'))
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        health = {...health, token: GmHealth(false, DateTime.now())};
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<GmSports> sports({bool force = false}) async {
+    final cached = _sports;
+    if (!force &&
+        cached != null &&
+        DateTime.now().difference(_sportsAt!) < const Duration(minutes: 2)) {
+      return cached;
+    }
+    final res = await http
+        .get(Uri.parse('${await base()}/out/sports.json'))
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) {
+      throw Exception('Hubben svarade ${res.statusCode}');
+    }
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final out = GmSports([
+      for (final s in (data['sports'] as List? ?? const []))
+        (s as Map)['name'] as String,
+    ], [
+      for (final e in (data['events'] as List? ?? const []))
+        GmSportEvent.fromJson(Map<String, dynamic>.from(e as Map)),
+    ]);
+    await loadHealth();
+    _sports = out;
+    _sportsAt = DateTime.now();
+    return out;
+  }
+
+  /// Jämförbart kanalnamn: "SE: TV4 Hockey ᴴᴰ" och "TV4 Hockey" blir lika.
+  static String norm(String s) {
+    var t = s.toLowerCase();
+    t = t.replaceAll(RegExp(r'[ʰ-˿ᴀ-ᶿ⁰-₟■-◿☀-➿]'), ' ');
+    t = t.replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]'), ' ');
+    t = t.replaceFirst(
+        RegExp(r'^\s*(se|swe|sv|sverige|nordic)\s*[:|\-–]\s*'), '');
+    t = t.replaceAll(
+        RegExp(r'\b(hd|fhd|uhd|sd|4k|hevc|h265|raw|50fps|fps|backup|se|swe)\b'),
+        ' ');
+    return t.replaceAll(RegExp(r'[^a-z0-9åäöæøéü]+'), '');
+  }
+
+  /// Hubbens kanal i Vespers lista: samma namn (PPV: sändningens namn),
+  /// annars samma kanalnummer.
+  static Channel? find(GmChannelRef ref, List<Channel> channels) {
+    for (final want in {norm(ref.tune), norm(ref.name)}) {
+      if (want.isEmpty) continue;
+      for (final c in channels) {
+        if (norm(c.name) == want) return c;
+      }
+    }
+    if (ref.number > 0) {
+      for (final c in channels) {
+        if (c.number == ref.number) return c;
+      }
+    }
+    return null;
+  }
+}
