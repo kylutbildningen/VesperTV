@@ -429,9 +429,19 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
                 fullScreen: true,
               ),
             ),
+            // Undertexten längst ner (8 % marginal), ovanför spolstapeln när
+            // överlägget visas.
             if (c != null)
-              Positioned.fill(
-                  child: IgnorePointer(child: SubtitleOverlay(controller: c))),
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 200),
+                left: 0,
+                right: 0,
+                bottom: MediaQuery.sizeOf(context).height *
+                    (_mode == _Mode.hidden || _mode == _Mode.next
+                        ? 0.08
+                        : 0.285),
+                child: IgnorePointer(child: SubtitleOverlay(controller: c)),
+              ),
             if (_mode != _Mode.hidden || _notice != null)
               Positioned.fill(
                 child: GmCanvas(
