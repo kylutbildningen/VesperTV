@@ -181,6 +181,17 @@ class PlaylistManager extends ChangeNotifier {
     }
   }
 
+  /// Vesper GM: läser om livekanalerna i alla Xtream-listor (hubbens lista
+  /// byter kanaler och grupper oftare än Vespers fulla uppdatering går).
+  Future<bool> gmRefreshLiveLists() async {
+    var any = false;
+    for (final s in _enabledSessionsSorted) {
+      if (s.isXtream && await s.refreshLiveList()) any = true;
+    }
+    if (any) notifyListeners();
+    return any;
+  }
+
   /// Settings > Your provider's channel numbers turned on: an Xtream live
   /// list saved before the app kept the provider's numbers (`num`) is
   /// fetched again, one playlist at a time; nothing else changes.

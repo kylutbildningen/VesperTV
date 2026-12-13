@@ -41,7 +41,10 @@ List<Channel> gmChannelsFor(
   switch (section) {
     case GmSection.hem:
     case GmSection.sverige:
-      final se = all.where((c) => _groupIs(c, 'sverige')).toList();
+      // Hubben lägger barnkanalerna i gruppen Barn; de hör hit också.
+      final se = all
+          .where((c) => _groupIs(c, 'sverige') || _groupIs(c, 'barn'))
+          .toList();
       return se.isNotEmpty ? se : all.where(tv).toList();
     case GmSection.sport:
       final sport = all.where((c) => _groupIs(c, 'sport')).toList();

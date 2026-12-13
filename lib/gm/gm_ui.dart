@@ -639,7 +639,13 @@ class GmProgramCard extends StatelessWidget {
                           left: 12,
                           child: live
                               ? const GmTag.live(size: 16)
-                              : const GmTag('SNART', size: 16)),
+                              // Inom tre timmar "SNART", senare starttiden.
+                              : GmTag(
+                                  p.start.difference(now) <
+                                          const Duration(hours: 3)
+                                      ? 'SNART'
+                                      : gmClock(p.start),
+                                  size: 16)),
                     if (p != null && live)
                       Positioned(
                         left: 0,

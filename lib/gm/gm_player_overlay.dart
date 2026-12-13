@@ -245,6 +245,12 @@ class _GmPlayerViewState extends State<GmPlayerView> {
 
   bool get _playing => _playback.controller?.value.isPlaying ?? false;
 
+  /// Ny begäran på väg in (ingen bild än, eller buffrar).
+  bool get _loading {
+    final v = _playback.controller?.value;
+    return v == null || !v.isInitialized || v.isBuffering;
+  }
+
   /// Räknar spelad tid i den pågående begäran och fortsätter (eller går till
   /// live) när begäran är slut: den innehåller bara det som sänts när den
   /// ställdes.
@@ -275,9 +281,11 @@ class _GmPlayerViewState extends State<GmPlayerView> {
       if (now.difference(_playhead) < const Duration(seconds: 90)) {
         _toLive();
       } else {
+        // Läget läses innan räknaren nollställs (annars börjar nästa
+        // begäran om från samma minut).
+        final from = _playhead;
         _cuSession = null;
-        unawaited(
-            _playback.playCatchup(s.live, _playhead, toProgrammeEnd: false));
+        unawaited(_playback.playCatchup(s.live, from, toProgrammeEnd: false));
       }
     }
   }
@@ -661,7 +669,9 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                   ? 'Spolar'
                   : _playing
                       ? '▶ Spelar'
-                      : '❚❚ Pausad',
+                      : _loading
+                          ? 'Laddar'
+                          : '❚❚ Pausad',
               size: 17),
           const SizedBox(width: 12),
           Text('$lag efter live',

@@ -14,6 +14,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/channel.dart';
 import '../models/epg_program.dart';
@@ -21,6 +22,7 @@ import '../screens/search_screen.dart';
 import '../screens/settings/settings_menu_screen.dart';
 import '../services/app_exit.dart';
 import '../services/epg_service.dart';
+import '../services/playback_service.dart';
 import '../services/playlist_manager.dart';
 import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
@@ -84,6 +86,36 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     unawaited(GmPopular.instance.load().then((_) => _recompute()));
     unawaited(_manager.ensureLiveChannelsLoaded().then((_) => _recompute()));
     _recompute(notify: false);
+    _listTimer =
+        Timer.periodic(const Duration(minutes: 20), (_) => _refreshList());
+    Timer(const Duration(seconds: 12), _refreshList);
+  }
+
+  Timer? _listTimer;
+  var _listBusy = false;
+
+  /// Hubbens lista ändras (PPV-kanaler, grupper): hämta om den i bakgrunden
+  /// om det gått mer än tre timmar, och inte medan något spelas.
+  Future<void> _refreshList() async {
+    if (!mounted || _listBusy) return;
+    if (context.read<PlaybackService>().currentChannel != null) return;
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = prefs.getInt('gm_list_refreshed_v3') ?? 0;
+    if (now - last < 3 * 3600 * 1000) {
+      return;
+    }
+    _listBusy = true;
+    try {
+      final done = await _manager.gmRefreshLiveLists();
+      if (done) await prefs.setInt('gm_list_refreshed_v3', now);
+      debugPrint('GM: kanallistan hämtad om: $done');
+    } catch (e) {
+      debugPrint('GM: kanallistan kunde inte hämtas om ($e)');
+    } finally {
+      _listBusy = false;
+      if (mounted) _recompute();
+    }
   }
 
   @override
@@ -94,6 +126,7 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     _heroTimer?.cancel();
     _refresh?.cancel();
     _minute?.cancel();
+    _listTimer?.cancel();
     _noticeTimer?.cancel();
     _chanWin.dispose();
     _popWin.dispose();
