@@ -41,6 +41,7 @@ import 'services/desktop_window.dart';
 import 'screens/player_screen.dart';
 import 'screens/remote_button_actions.dart';
 import 'screens/settings/add_playlist_screen.dart';
+import 'gm/gm_live_home.dart';
 import 'screens/tv_home_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/archive_screen.dart';
@@ -3078,6 +3079,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
         if (prefs.sportsMode) {
           return SportsScreen(key: key, home: true);
         }
+        // Vesper GM: its own Live TV home (lib/gm/gm_live_home.dart).
+        if (kGmBuild) return GmLiveHome(key: key);
         return TvHomeScreen(
           key: key,
           initialTab: switch (section) {

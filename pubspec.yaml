@@ -138,6 +138,19 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Vesper GM: the design's typeface (SIL Open Font License, assets/fonts/Inter-LICENSE.txt).
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Inter-ExtraBold.ttf
+          weight: 800
   # icon_flat.png doubles as the animated cold-start splash logo (see
   # main.dart's bootstrap screen) — it already carries its own gradient
   # backdrop, so it reads cleanly pulsing on its own rather than needing

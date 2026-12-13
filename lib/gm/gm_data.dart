@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Vesper GM: kanalurval för GM-skärmarna ur Vespers egna listor (Xtream/M3U)
+// och guide, plus den lokala räknaren bakom "Populärt på TV just nu".
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/channel.dart';
+import '../models/epg_program.dart';
+import '../services/epg_service.dart';
+import '../services/playlist_manager.dart';
+
+/// Avdelningarna i menyraden som väljer kanaler.
+enum GmSection { hem, sverige, film, barn, sport, ppv }
+
+bool _groupIs(Channel c, String name) => c.group.trim().toLowerCase() == name;
+
+bool gmIsPpv(Channel c) => c.group.toLowerCase().contains('ppv');
+bool gmIsRadio(Channel c) => _groupIs(c, 'radio');
+
+/// Fasta barnkanaler (utöver guidens barnkategorier).
+final _kidsName = RegExp(
+    r'svt\s*barn|barnkanalen|disney|nick|cartoon|boomerang|moonbug|cbeebies|'
+    r'baby\s?tv|junior|minimax|duck\s?tv|kids|pikaboo|da\s?vinci|toon',
+    caseSensitive: false);
+
+bool gmIsKidsChannel(Channel c) => _kidsName.hasMatch(c.name);
+
+/// Kanalen sänder ett program i [category] (designens sju) just nu.
+bool gmNowIs(EpgService epg, Channel c, String category) =>
+    epg.getCurrentProgram(c.epgId)?.extra?.gmCategory == category;
+
+/// Kanalerna för en avdelning, i listans egen ordning.
+List<Channel> gmChannelsFor(
+    PlaylistManager manager, EpgService epg, GmSection section) {
+  final all = manager.visibleChannels(category: 'tv');
+  bool tv(Channel c) => !gmIsPpv(c) && !gmIsRadio(c);
+  switch (section) {
+    case GmSection.hem:
+    case GmSection.sverige:
+      final se = all.where((c) => _groupIs(c, 'sverige')).toList();
+      return se.isNotEmpty ? se : all.where(tv).toList();
+    case GmSection.sport:
+      final sport = all.where((c) => _groupIs(c, 'sport')).toList();
+      return sport.isNotEmpty
+          ? sport
+          : all.where((c) => tv(c) && gmNowIs(epg, c, 'Sport')).toList();
+    case GmSection.ppv:
+      return all.where(gmIsPpv).toList();
+    case GmSection.film:
+      return all.where((c) => tv(c) && gmNowIs(epg, c, 'Film')).toList();
+    case GmSection.barn:
+      return all
+          .where(
+              (c) => tv(c) && (gmIsKidsChannel(c) || gmNowIs(epg, c, 'Barn')))
+          .toList();
+  }
+}
+
+/// Kanalens arkivlängd som den står i listan ("Catch-up 3 dagar"), eller null.
+String? gmCatchupLabel(Channel c) {
+  if (!c.hasCatchup) return null;
+  final d = c.catchupDays;
+  return d == 1 ? 'Catch-up 1 dag' : 'Catch-up $d dagar';
+}
+
+/// Märken för ett program: kategori, säsong, avsnitt.
+List<String> gmProgramTags(EpgProgram? p) {
+  final x = p?.extra;
+  if (x == null) return const [];
+  final (season, episode) = x.seasonEpisode;
+  return [
+    if (x.gmCategory != null) x.gmCategory!,
+    if (season != null) 'Säsong $season',
+    if (episode != null) 'Avsnitt $episode',
+  ];
+}
+
+/// Lokal räknare över mest sedda kanaler ("Populärt på TV just nu").
+///
+/// Varje start av en livekanal räknas; äldre tittande väger mindre (halveras
+/// på två veckor). Sparas på enheten, per kanalens id.
+class GmPopular {
+  GmPopular._();
+  static final instance = GmPopular._();
+
+  static const _key = 'gm_popular_v1';
+  static const _halfLife = Duration(days: 14);
+  static const _maxEntries = 200;
+
+  Map<String, (double, int)> _scores = {};
+  bool _loaded = false;
+  Timer? _save;
+
+  Future<void> load() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_key);
+      if (raw == null) return;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      _scores = {
+        for (final e in map.entries)
+          e.key: (
+            ((e.value as List)[0] as num).toDouble(),
+            ((e.value as List)[1] as num).toInt()
+          )
+      };
+    } catch (_) {
+      _scores = {};
+    }
+  }
+
+  double _decayed(double score, int atMs, int nowMs) {
+    final age = (nowMs - atMs) / _halfLife.inMilliseconds;
+    return age <= 0 ? score : score * math.pow(2, -age);
+  }
+
+  /// En livekanal började spelas.
+  void note(Channel channel) {
+    if (!channel.isLive) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final old = _scores[channel.id];
+    final base = old == null ? 0.0 : _decayed(old.$1, old.$2, now);
+    _scores[channel.id] = (base + 1, now);
+    if (_scores.length > _maxEntries) {
+      final sorted = _scores.entries.toList()
+        ..sort((a, b) => _decayed(b.value.$1, b.value.$2, now)
+            .compareTo(_decayed(a.value.$1, a.value.$2, now)));
+      _scores = {for (final e in sorted.take(_maxEntries)) e.key: e.value};
+    }
+    _save?.cancel();
+    _save = Timer(const Duration(seconds: 2), () async {
+      try {
+        await (await SharedPreferences.getInstance()).setString(
+            _key,
+            jsonEncode({
+              for (final e in _scores.entries) e.key: [e.value.$1, e.value.$2]
+            }));
+      } catch (_) {}
+    });
+  }
+
+  double scoreOf(String channelId) {
+    final s = _scores[channelId];
+    return s == null
+        ? 0
+        : _decayed(s.$1, s.$2, DateTime.now().millisecondsSinceEpoch);
+  }
+
+  /// De mest sedda av [channels] som sänder något nu, högst [limit]. Fylls på
+  /// med kanaler ur [fill] (listans ordning) tills raden är full.
+  List<Channel> top(EpgService epg, List<Channel> channels,
+      {required List<Channel> fill, int limit = 10}) {
+    bool onAir(Channel c) => epg.getCurrentProgram(c.epgId) != null;
+    final seen = channels.where((c) => scoreOf(c.id) > 0 && onAir(c)).toList()
+      ..sort((a, b) => scoreOf(b.id).compareTo(scoreOf(a.id)));
+    final out = seen.take(limit).toList();
+    final ids = {for (final c in out) c.id};
+    for (final c in fill) {
+      if (out.length >= limit) break;
+      if (ids.add(c.id) && onAir(c)) out.add(c);
+    }
+    return out;
+  }
+}

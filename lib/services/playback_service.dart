@@ -60,6 +60,8 @@ import 'silo_api.dart';
 import 'usenet_streams.dart';
 import 'connection_check.dart';
 import 'music/music_player.dart';
+import '../gm/gm_data.dart';
+import '../utils/alpha_build.dart';
 import 'playback_speed.dart';
 import 'playlist_dns.dart';
 import 'playlist_user_agent.dart';
@@ -775,6 +777,7 @@ class PlaybackService extends ChangeNotifier {
 
   Future<void> _recordRecentlyPlayed(Channel channel) async {
     if (channel.transientPlayback) return;
+    if (kGmBuild) GmPopular.instance.note(channel); // "Populärt på TV just nu"
     if (!channel.isLive) {
       unawaited(_storage.setPlayedAt(
           channel.id, DateTime.now().millisecondsSinceEpoch));
