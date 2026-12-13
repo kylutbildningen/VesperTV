@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 
 import '../models/channel.dart';
 import '../models/epg_program.dart';
+import 'gm_profiles.dart';
 
 const gmBg = Color(0xFF06101A);
 const gmText = Color(0xFFEEF4F8);
@@ -221,12 +222,14 @@ class GmRailItem {
   final IconData icon;
 }
 
-/// Menyvalen. "sverige" är avdelningen Program (vanliga kanaler).
-const gmRailItems = [
+/// Menyvalen. Överst profilen (OK byter profil). "hem" är den blandade
+/// startsidan och "sverige" Live-start med kanalerna (TV-ikonen).
+const _gmRailAll = [
+  GmRailItem('profil', 'Byt profil', Icons.person_outline),
   GmRailItem('sok', 'Sök', Icons.search),
   GmRailItem('hem', 'Hem', Icons.home_outlined),
   GmRailItem('tabla', 'Tablå', Icons.menu),
-  GmRailItem('sverige', 'Program', Icons.tv),
+  GmRailItem('sverige', 'TV', Icons.tv),
   GmRailItem('film', 'Filmer', Icons.movie_outlined),
   GmRailItem('serier', 'Serier', Icons.video_library_outlined),
   GmRailItem('barn', 'Barn', Icons.child_care),
@@ -235,9 +238,20 @@ const gmRailItems = [
   GmRailItem('installningar', 'Inställningar', Icons.settings_outlined),
 ];
 
+/// En barnprofil ser bara Barnsidan (och kan byta profil).
+const _gmRailKids = [
+  GmRailItem('profil', 'Byt profil', Icons.person_outline),
+  GmRailItem('barn', 'Barn', Icons.child_care),
+];
+
+List<GmRailItem> get gmRailItems => GmProfiles.kids ? _gmRailKids : _gmRailAll;
+
 int gmRailIndexOf(String id) {
-  final i = gmRailItems.indexWhere((e) => e.id == id);
-  return i < 0 ? 1 : i;
+  final items = gmRailItems;
+  final i = items.indexWhere((e) => e.id == id);
+  if (i >= 0) return i;
+  final home = items.indexWhere((e) => e.id == 'hem');
+  return home < 0 ? items.length - 1 : home;
 }
 
 /// Sidomenyn. I vila en smal rad med ikoner (112 bred); när fjärrkontrollen
@@ -262,7 +276,9 @@ class GmRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final open = focused != null;
     const time = Duration(milliseconds: 150);
-    final name = profile.trim().isEmpty ? 'Vesper GM' : profile.trim();
+    final who = GmProfiles.active;
+    final name = who?.name ?? 'Vesper GM';
+    final items = gmRailItems;
     Widget label(String text, {bool strong = false, Color color = gmText}) =>
         AnimatedOpacity(
           opacity: open ? 1 : 0,
@@ -294,34 +310,57 @@ class GmRail extends StatelessWidget {
         minWidth: _open,
         maxWidth: _open,
         child: Padding(
-          padding: const EdgeInsets.only(top: 120, left: 24),
+          padding: const EdgeInsets.only(top: 96, left: 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  margin: const EdgeInsets.only(left: 4, right: 22),
-                  alignment: Alignment.center,
-                  decoration: const BoxDecoration(
-                      color: Color(0xFF8E3A8C), shape: BoxShape.circle),
-                  child: Text(name.substring(0, 1).toUpperCase(),
-                      style: gmStyle(26, weight: FontWeight.w700)),
-                ),
-                label(name, strong: true),
-              ]),
-              const SizedBox(height: 26),
-              for (var i = 0; i < gmRailItems.length; i++)
-                _RailButton(
-                  item: gmRailItems[i],
-                  active: gmRailItems[i].id == selected,
-                  focused: focused == i,
-                  label: label(gmRailItems[i].label,
-                      strong: gmRailItems[i].id == selected,
-                      color: gmRailItems[i].id == selected ? gmAccent : gmText),
-                  onTap: () => onTap(i),
-                ),
+              for (var i = 0; i < items.length; i++)
+                if (items[i].id == 'profil')
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onTap(i),
+                    child: Container(
+                      width: 330,
+                      height: 72,
+                      margin: const EdgeInsets.only(bottom: 22),
+                      decoration: BoxDecoration(
+                        color: focused == i
+                            ? const Color(0x33FFFFFF)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                            color: focused == i ? gmText : Colors.transparent,
+                            width: 3),
+                      ),
+                      child: Row(children: [
+                        Container(
+                          width: 52,
+                          height: 52,
+                          margin: const EdgeInsets.only(left: 3, right: 22),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                              color: who?.color ?? const Color(0xFF8E3A8C),
+                              borderRadius: BorderRadius.circular(14)),
+                          child: Text(
+                              who?.initial ??
+                                  name.substring(0, 1).toUpperCase(),
+                              style: gmStyle(24, weight: FontWeight.w700)),
+                        ),
+                        label(focused == i ? '$name · byt profil' : name,
+                            strong: true),
+                      ]),
+                    ),
+                  )
+                else
+                  _RailButton(
+                    item: items[i],
+                    active: items[i].id == selected,
+                    focused: focused == i,
+                    label: label(items[i].label,
+                        strong: items[i].id == selected,
+                        color: items[i].id == selected ? gmAccent : gmText),
+                    onTap: () => onTap(i),
+                  ),
             ],
           ),
         ),

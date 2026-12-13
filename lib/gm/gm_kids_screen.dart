@@ -20,7 +20,9 @@ import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
 import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
+import '../services/app_exit.dart';
 import 'gm_play.dart';
+import 'gm_profiles.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
 import 'gm_vod_detail.dart';
@@ -122,8 +124,10 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
         }
       }
     }
-    // Barnprogram på vanliga kanaler (nu och närmast efter).
+    // Barnprogram på vanliga kanaler (nu och närmast efter). En barnprofil
+    // ser bara barnkanalerna.
     for (final c in all) {
+      if (GmProfiles.kids) break;
       if (kidIds.contains(c.id) || gmIsPpv(c) || gmIsRadio(c)) continue;
       final p = _epg.getCurrentProgram(c.epgId);
       if (p?.extra?.gmCategory == 'Barn') live.add(GmNowItem(c, p));
@@ -190,7 +194,6 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
   Future<void> _loadVod() async {
     if (!GmVod.enabled) return;
     try {
-      GmVod.profile = context.read<ViewerProfileService>().active.name;
       final d = await GmVod.home('kids');
       if (!mounted) return;
       setState(() {
@@ -293,6 +296,9 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
   void _back() {
     if (_zone != _Zone.rail) {
       setState(() => _zone = _Zone.rail);
+    } else if (GmProfiles.kids) {
+      // Barnprofilens enda sida: Bakåt i menyn lämnar appen.
+      unawaited(AppExit.warm());
     } else {
       Navigator.of(context).pop();
     }

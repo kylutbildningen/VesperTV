@@ -15,7 +15,6 @@ import 'package:provider/provider.dart';
 import '../models/channel.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
-import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
 import 'gm_play.dart';
 import 'gm_ui.dart';
@@ -78,7 +77,6 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
     super.initState();
     _manager = context.read<PlaylistManager>();
     _epg = context.read<EpgService>();
-    GmVod.profile = context.read<ViewerProfileService>().active.name;
   }
 
   @override

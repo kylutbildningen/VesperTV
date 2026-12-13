@@ -2,10 +2,11 @@
 //
 // Vesper GM: detaljsidan för en film eller serie.
 //
-//   Film: Spela / Fortsätt från X min, Börja om, versionsval (bästa versionen
-//   boxen kan spela är förvald), skådespelare och liknande titlar.
-//   Serie: Fortsätt S2 A5, säsongsval och avsnittslista med bild, längd och
-//   sett-markering. Nästa avsnitt startar av sig självt i spelaren.
+//   Film: Spela / Fortsätt från X min, Börja om, Min lista, versionsval (bästa
+//   versionen boxen kan spela är förvald), skådespelare och liknande titlar.
+//   Serie (designens Series): Fortsätt S2 A5 · X min kvar, Min lista,
+//   säsongspiller, avsnittskort med Sett/Fortsätt-brickor och raden Eftersom
+//   du såg X. Nästa avsnitt startar av sig självt i spelaren.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -18,8 +19,11 @@ import 'gm_vod_screen.dart';
 enum _Zone { buttons, seasons, episodes, similar, versions }
 
 class GmVodDetail extends StatefulWidget {
-  const GmVodDetail({super.key, required this.card});
+  const GmVodDetail({super.key, required this.card, this.autoPlay = false});
   final GmVodCard card;
+
+  /// Starta uppspelningen direkt (knappen Fortsätt/Spela på Filmer/Serier).
+  final bool autoPlay;
 
   @override
   State<GmVodDetail> createState() => _GmVodDetailState();
@@ -42,6 +46,10 @@ class _GmVodDetailState extends State<GmVodDetail> {
   var _verIndex = 0;
   Map<String, dynamic>? _version;
   var _opening = false;
+  var _auto = false;
+  bool? _inList;
+  String? _notice;
+  Timer? _noticeTimer;
 
   bool get _series => widget.card.isSeries;
 
@@ -53,8 +61,17 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   @override
   void dispose() {
+    _noticeTimer?.cancel();
     _focus.dispose();
     super.dispose();
+  }
+
+  void _say(String text) {
+    _noticeTimer?.cancel();
+    setState(() => _notice = text);
+    _noticeTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _notice = null);
+    });
   }
 
   Future<void> _load({bool first = false}) async {
@@ -83,7 +100,13 @@ class _GmVodDetailState extends State<GmVodDetail> {
           }
         }
         _ep = _ep.clamp(0, _episodes.isEmpty ? 0 : _episodes.length - 1);
+        _inList = d['inlist'] == true;
       });
+      if (first && widget.autoPlay && !_auto && _buttons.isNotEmpty) {
+        _auto = true;
+        _btn = 0;
+        _button();
+      }
     } catch (e) {
       if (mounted) setState(() => _error = 'Titeln gick inte att hämta.');
     }
@@ -110,22 +133,48 @@ class _GmVodDetailState extends State<GmVodDetail> {
         ((p['pos'] as num?) ?? 0) > 30;
   }
 
+  String get _listLabel => _inList == true ? 'I Min lista' : 'Min lista';
+
   List<String> get _buttons {
     if (_d == null) return const [];
     if (_series) {
       final r = _resume;
-      if (_seasons.isEmpty) return const [];
-      return [r != null ? '▶  Fortsätt ${r['label']}' : '▶  Spela S1 A1'];
+      if (_seasons.isEmpty) return [_listLabel];
+      final left = ((r?['left'] as num?) ?? 0) >= 60 && r?['next'] != true
+          ? ' · ${gmVodDuration(r!['left'] as num)} kvar'
+          : '';
+      return [
+        r != null ? 'Fortsätt ${r['label']}$left' : 'Spela S1 A1',
+        _listLabel,
+      ];
     }
-    if (_versions.isEmpty) return const [];
+    if (_versions.isEmpty) return [_listLabel];
     final v = _version;
     return [
       _canResume
-          ? '▶  Fortsätt från ${gmVodDuration((_position!['pos'] as num))}'
-          : '▶  Spela',
+          ? 'Fortsätt från ${gmVodDuration((_position!['pos'] as num))}'
+          : 'Spela',
       if (_canResume) 'Börja om',
+      _listLabel,
       if (_versions.length > 1) 'Version: ${v == null ? '' : _versionName(v)}',
     ];
+  }
+
+  bool get _canPlay => _series ? _seasons.isNotEmpty : _versions.isNotEmpty;
+
+  void _toggleList() {
+    final on = _inList != true;
+    setState(() => _inList = on);
+    GmVod.setMyList(widget.card.id, on).then((ok) {
+      if (!mounted) return;
+      if (!ok) {
+        setState(() => _inList = !on);
+        _say('Min lista gick inte att ändra.');
+      } else {
+        widget.card.inList = on;
+        _say(on ? 'Tillagd i Min lista.' : 'Borttagen ur Min lista.');
+      }
+    });
   }
 
   String _versionName(Map<String, dynamic> v) =>
@@ -152,7 +201,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   void _showEp() {
     if (_ep < _epFirst) _epFirst = _ep;
-    if (_ep > _epFirst + 2) _epFirst = _ep - 2;
+    if (_ep > _epFirst + 3) _epFirst = _ep - 3;
     if (_epFirst < 0) _epFirst = 0;
   }
 
@@ -204,19 +253,25 @@ class _GmVodDetailState extends State<GmVodDetail> {
         if (dy < 0) _zone = _Zone.buttons;
         if (dy > 0 || ok) _zone = _Zone.episodes;
       case _Zone.episodes:
-        if (dy < 0 && _ep == 0) {
-          _zone = _seasons.length > 1 ? _Zone.seasons : _Zone.buttons;
-        } else if (dy != 0) {
-          _ep = (_ep + dy).clamp(0, _episodes.length - 1);
+        // Avsnitten ligger i en rad: vänster/höger bläddrar.
+        if (dx != 0) {
+          _ep = (_ep + dx).clamp(0, _episodes.length - 1);
           _showEp();
         }
+        if (dy < 0) {
+          _zone = _seasons.length > 1 ? _Zone.seasons : _Zone.buttons;
+        }
+        if (dy > 0 && _similar.isNotEmpty) _zone = _Zone.similar;
         if (ok && _episodes.isNotEmpty) _playEpisode(_season, _ep);
       case _Zone.similar:
         if (dx != 0) {
           _sim = (_sim + dx).clamp(0, _similar.length - 1);
           _showSim();
         }
-        if (dy < 0) _zone = _Zone.buttons;
+        if (dy < 0) {
+          _zone =
+              _series && _episodes.isNotEmpty ? _Zone.episodes : _Zone.buttons;
+        }
         if (ok) _openSimilar();
     }
     setState(() {});
@@ -225,7 +280,9 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   void _button() {
     final label = _buttons[_btn];
-    if (label.startsWith('Version')) {
+    if (label == _listLabel) {
+      _toggleList();
+    } else if (label.startsWith('Version')) {
       _verIndex = _versions.indexOf(_version ?? _versions.first).clamp(0, 99);
       _zone = _Zone.versions;
     } else if (_series) {
@@ -361,9 +418,22 @@ class _GmVodDetailState extends State<GmVodDetail> {
             const Positioned.fill(child: GmVodShade()),
             Positioned(
                 left: _left,
-                top: 60,
+                top: _series ? 56 : 60,
                 width: 1000,
-                child: GmVodHero(card: card, plotLines: _series ? 3 : 4)),
+                child: GmVodHero(
+                    card: card,
+                    plotLines: 3,
+                    kicker: !_series || d == null
+                        ? ''
+                        : [
+                            'Serie',
+                            if ('${d['service_name'] ?? ''}'.isNotEmpty)
+                              '${d['service_name']}',
+                            if (_seasons.isNotEmpty)
+                              _seasons.length == 1
+                                  ? '1 säsong'
+                                  : '${_seasons.length} säsonger',
+                          ].join(' · '))),
             if (d == null)
               Positioned(
                   left: _left,
@@ -372,11 +442,14 @@ class _GmVodDetailState extends State<GmVodDetail> {
                       style: gmStyle(26, color: gmSoft))),
             if (d != null)
               Positioned(
-                  left: _left, top: _series ? 362 : 398, child: _buttonRow()),
+                  left: _left, top: _series ? 396 : 384, child: _buttonRow()),
             if (d != null && !_series) ..._movie(d),
             if (d != null && _series) ..._seriesBody(),
             if (_zone == _Zone.versions)
               Positioned(left: _left, top: 300, child: _versionPanel()),
+            if (_notice != null)
+              Positioned(
+                  left: 0, right: 0, bottom: 36, child: GmNotice(_notice!)),
           ]),
         ),
       ),
@@ -385,16 +458,24 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   Widget _buttonRow() {
     final b = _buttons;
-    if (b.isEmpty) {
-      return Text('Inget att spela just nu.',
-          style: gmStyle(24, color: gmSoft));
-    }
     return Row(children: [
+      if (!_canPlay)
+        Padding(
+          padding: const EdgeInsets.only(right: 22),
+          child: Text('Inget att spela just nu.',
+              style: gmStyle(24, color: gmSoft)),
+        ),
       for (var i = 0; i < b.length; i++)
         Padding(
           padding: const EdgeInsets.only(right: 16),
-          child: _Pill(b[i],
-              focused: _zone == _Zone.buttons && i == _btn, primary: i == 0),
+          child: GmVodButton(b[i],
+              icon: b[i] == _listLabel
+                  ? (_inList == true ? Icons.check : Icons.add)
+                  : i == 0
+                      ? Icons.play_arrow
+                      : null,
+              primary: i == 0 && _canPlay,
+              focused: _zone == _Zone.buttons && i == _btn),
         ),
     ]);
   }
@@ -495,12 +576,14 @@ class _GmVodDetailState extends State<GmVodDetail> {
   List<Widget> _seriesBody() {
     final seasons = _seasons;
     final eps = _episodes;
+    final sim = _similar;
+    final resume = _resume;
     return [
       Positioned(
         left: _left,
-        top: 448,
+        top: 480,
         right: 0,
-        height: 56,
+        height: 52,
         child: ClipRect(
           child: OverflowBox(
             alignment: Alignment.centerLeft,
@@ -518,83 +601,188 @@ class _GmVodDetailState extends State<GmVodDetail> {
           ),
         ),
       ),
-      for (var r = 0; r < 4 && _epFirst + r < eps.length; r++)
+      Positioned(
+        left: _left,
+        top: 552,
+        right: 0,
+        height: 330,
+        child: ClipRect(
+          child: OverflowBox(
+            alignment: Alignment.topLeft,
+            maxWidth: 3000,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (var i = _epFirst; i < eps.length && i < _epFirst + 6; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 24, top: 4, left: 2),
+                  child: _episode(
+                      eps[i],
+                      _zone == _Zone.episodes && i == _ep,
+                      resume != null &&
+                          resume['season'] == eps[i]['season'] &&
+                          resume['episode'] == eps[i]['episode']),
+                ),
+            ]),
+          ),
+        ),
+      ),
+      if (sim.isNotEmpty)
         Positioned(
           left: _left,
-          top: 524.0 + r * 172,
-          width: 1500,
-          height: 160,
-          child: _episode(eps[_epFirst + r],
-              _zone == _Zone.episodes && _epFirst + r == _ep),
+          top: 892,
+          right: 0,
+          height: 188,
+          child: Opacity(
+            opacity: _zone == _Zone.similar ? 1 : .7,
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Eftersom du såg ${_d?['title'] ?? widget.card.title}',
+                  maxLines: 1,
+                  style: gmStyle(28, weight: FontWeight.w600, color: gmMuted)),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 128,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    maxWidth: 2600,
+                    child: Row(children: [
+                      for (var i = _simFirst;
+                          i < sim.length && i < _simFirst + 9;
+                          i++)
+                        Padding(
+                          padding:
+                              const EdgeInsets.only(right: 20, top: 2, left: 2),
+                          child: Container(
+                            width: 214,
+                            height: 120,
+                            foregroundDecoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                  color: _zone == _Zone.similar && i == _sim
+                                      ? gmText
+                                      : Colors.transparent,
+                                  width: 4),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Stack(fit: StackFit.expand, children: [
+                                GmImage(
+                                    sim[i].backdrop.isEmpty
+                                        ? sim[i].poster
+                                        : sim[i].backdrop,
+                                    cacheWidth: 214,
+                                    fallback: GmPlate(sim[i].title)),
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    padding:
+                                        const EdgeInsets.fromLTRB(8, 14, 8, 6),
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Color(0x0006101A),
+                                          Color(0xE606101A)
+                                        ],
+                                      ),
+                                    ),
+                                    child: Text(sim[i].title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: gmStyle(17,
+                                            weight: FontWeight.w600)),
+                                  ),
+                                ),
+                              ]),
+                            ),
+                          ),
+                        ),
+                    ]),
+                  ),
+                ),
+              ),
+            ]),
+          ),
         ),
     ];
   }
 
-  Widget _episode(Map<String, dynamic> e, bool focused) {
+  /// Avsnittskort 360 brett: bild 186 hög med bricka (Sett eller Fortsätt)
+  /// och förloppsstapel, sedan nummer, längd, namn och kort handling.
+  Widget _episode(Map<String, dynamic> e, bool focused, bool current) {
     final dur = (e['duration'] as num?) ?? 0;
     final pos = (e['pos'] as num?) ?? 0;
     final watched = e['watched'] == true;
     final image = '${e['image'] ?? ''}';
-    return Container(
-      decoration: BoxDecoration(
-        color: focused ? gmChipSolid : const Color(0x66102030),
-        borderRadius: BorderRadius.circular(14),
-        border:
-            Border.all(color: focused ? gmText : Colors.transparent, width: 3),
-      ),
-      padding: const EdgeInsets.all(10),
-      child: Row(children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            width: 240,
-            height: 135,
-            child: Stack(fit: StackFit.expand, children: [
-              GmImage(GmVod.abs(image),
-                  cacheWidth: 240, fallback: GmPlate('${e['title']}')),
-              if (!watched && pos > 0 && dur > 0)
+    final badge = watched
+        ? '✓ Sett'
+        : current
+            ? 'Fortsätt'
+            : '';
+    return SizedBox(
+      width: 360,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Opacity(
+          opacity: watched && !focused ? .7 : 1,
+          child: Container(
+            height: 186,
+            foregroundDecoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: focused ? gmText : Colors.transparent, width: 4),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(fit: StackFit.expand, children: [
+                GmImage(GmVod.abs(image),
+                    cacheWidth: 360, fallback: GmPlate('${e['title']}')),
+                if (badge.isNotEmpty)
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: GmTag(badge,
+                        size: 16,
+                        bold: true,
+                        color: watched ? const Color(0xD906101A) : gmAccent,
+                        textColor: watched ? gmText : const Color(0xFF06101A)),
+                  ),
                 Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: GmProgress((pos / dur).clamp(0, 1).toDouble(),
-                        radius: 0, track: const Color(0x66000000))),
-            ]),
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: GmProgress(
+                      watched
+                          ? 1
+                          : dur > 0
+                              ? (pos / dur).clamp(0, 1).toDouble()
+                              : 0,
+                      radius: 0,
+                      track: const Color(0x33FFFFFF)),
+                ),
+              ]),
+            ),
           ),
         ),
-        const SizedBox(width: 22),
-        Expanded(
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(children: [
-                  Flexible(
-                    child: Text('${e['episode']}. ${e['title']}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: gmStyle(26,
-                            weight: FontWeight.w600,
-                            color: focused ? gmText : gmAccent)),
-                  ),
-                  const SizedBox(width: 14),
-                  if (dur > 0)
-                    Text(gmVodDuration(dur),
-                        style: gmStyle(20, color: gmMuted)),
-                  if (watched) ...[
-                    const SizedBox(width: 14),
-                    const Icon(Icons.check_circle, color: gmAccent, size: 26),
-                    const SizedBox(width: 6),
-                    Text('Sett', style: gmStyle(20, color: gmAccent)),
-                  ],
-                ]),
-                const SizedBox(height: 8),
-                Text('${e['plot'] ?? ''}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: gmStyle(20, color: gmSoft, height: 1.35)),
-              ]),
-        ),
+        const SizedBox(height: 10),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text('A${e['episode']}', style: gmStyle(20, weight: FontWeight.w700)),
+          Text(dur > 0 ? gmVodDuration(dur) : '',
+              style: gmStyle(20, color: const Color(0xFF9FB3C3))),
+        ]),
+        const SizedBox(height: 4),
+        Text('${e['title']}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: gmStyle(22,
+                weight: FontWeight.w600, color: focused ? gmAccent : gmText)),
+        const SizedBox(height: 4),
+        Text('${e['plot'] ?? ''}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: gmStyle(18, color: gmMuted, height: 1.4)),
       ]),
     );
   }
@@ -645,30 +833,33 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
 class _Pill extends StatelessWidget {
   const _Pill(this.text,
-      {required this.focused,
-      this.primary = false,
-      this.selected = false,
-      this.small = false});
+      {required this.focused, this.selected = false, this.small = false});
   final String text;
   final bool focused;
-  final bool primary;
   final bool selected;
   final bool small;
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: EdgeInsets.symmetric(
-            horizontal: small ? 20 : 28, vertical: small ? 9 : 13),
+        height: small ? 48 : 56,
+        padding: EdgeInsets.symmetric(horizontal: small ? 22 : 28),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: focused
               ? gmFocusYellow
-              : primary || selected
-                  ? gmChipSolid
-                  : const Color(0x99203A52),
+              : selected
+                  ? gmAccent
+                  : Colors.transparent,
           borderRadius: BorderRadius.circular(40),
+          border: Border.all(
+              color: focused || selected
+                  ? Colors.transparent
+                  : const Color(0x59B9C9D6),
+              width: 2),
         ),
         child: Text(text,
-            style: gmStyle(small ? 21 : 25,
-                weight: FontWeight.w600, color: focused ? gmInk : gmText)),
+            style: gmStyle(small ? 20 : 25,
+                weight: FontWeight.w600,
+                color: focused || selected ? const Color(0xFF06101A) : gmSoft)),
       );
 }

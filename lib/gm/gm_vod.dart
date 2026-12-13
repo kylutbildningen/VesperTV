@@ -18,6 +18,7 @@ import '../models/channel.dart';
 import '../screens/player_screen.dart';
 import '../services/playback_service.dart';
 import 'gm_hub.dart';
+import 'gm_profiles.dart';
 
 /// Kort i en rad (film eller serie).
 class GmVodCard {
@@ -38,6 +39,16 @@ class GmVodCard {
   String get plot => j['plot'] as String? ?? '';
   Map<String, dynamic>? get resume => j['resume'] as Map<String, dynamic>?;
 
+  /// Finns titeln i profilens Min lista?
+  bool get inList => j['inlist'] == true;
+  set inList(bool v) => j['inlist'] = v;
+
+  /// "1 tim 21 min kvar" för en påbörjad titel, annars tomt.
+  String get left {
+    final s = (resume?['left'] as num?) ?? 0;
+    return s >= 60 ? '${gmVodDuration(s)} kvar' : '';
+  }
+
   /// "2024 · 1 tim 52 min · ★ 7,4 · Drama, Thriller"
   String get meta => [
         if (year != null) '$year',
@@ -55,21 +66,34 @@ class GmVodService {
   String get name => j['name'] as String? ?? '';
   String get logo => j['logo'] as String? ?? '';
   int get count => (j['count'] as num?)?.toInt() ?? 0;
+
+  /// Tjänstens populäraste titel: bakgrundsbild och namn till hero.
+  String get heroTitle => (j['hero'] as Map?)?['title'] as String? ?? '';
+  String get heroBackdrop =>
+      GmVod.abs((j['hero'] as Map?)?['backdrop'] as String? ?? '');
 }
 
 class GmVodRow {
-  GmVodRow(this.id, this.title, this.cards, this.services);
+  GmVodRow(this.id, this.title, this.cards, this.services,
+      {this.type = 'titles'});
   final String id;
   final String title;
   final List<GmVodCard> cards;
   final List<GmVodService> services;
+
+  /// titles (affischer), wide (Fortsätt titta), top10 (siffror + affisch),
+  /// services (tjänster) eller local (raden fylls av appen: tv, sport).
+  final String type;
   bool get isServices => services.isNotEmpty;
+  bool get isLocal => type == 'local';
   int get length => isServices ? services.length : cards.length;
 
   static List<GmVodRow> parse(Object? rows) => [
         for (final r in (rows as List? ?? const []))
-          if (r is Map<String, dynamic> && (r['items'] as List).isNotEmpty)
+          if (r is Map<String, dynamic> &&
+              ((r['items'] as List).isNotEmpty || r['type'] == 'local'))
             GmVodRow(
+              type: r['type'] as String? ?? 'titles',
               r['id'] as String? ?? '',
               r['title'] as String? ?? '',
               r['type'] == 'services'
@@ -204,8 +228,12 @@ class GmVodCaps {
 class GmVod {
   GmVod._();
 
-  /// Profilens namn (position sparas per profil i hubben).
-  static String profile = 'default';
+  /// Profilens id i hubben (position, Min lista och rader gäller profilen).
+  static String get profile => '${GmProfiles.active?.id ?? ''}';
+
+  /// Kvaliteterna boxen spelar, så att hubben märker korten med den version
+  /// som faktiskt spelas här ("4K", inte "4K DV", utan Dolby Vision).
+  static String _quals = '';
   static String _base = '';
   static GmVodCaps? _caps;
   static const _channel = MethodChannel('vespergm/codecs');
@@ -218,8 +246,19 @@ class GmVod {
 
   static Future<Uri> _uri(String path, [Map<String, String>? query]) async {
     _base = await GmHub.base();
+    if (_quals.isEmpty) {
+      final c = await caps();
+      _quals = [
+        'HD',
+        'Bluray',
+        if (c.hevc4k) '4K',
+        if (c.hevc4k && c.dolbyVision && c.displayDv) '4K DV',
+        if (c.hevc8k) '8K',
+      ].join(',');
+    }
     final u = Uri.parse('$_base$path');
-    return u.replace(queryParameters: {'profile': profile, ...?query});
+    return u
+        .replace(queryParameters: {'profile': profile, 'q': _quals, ...?query});
   }
 
   static Future<Map<String, dynamic>> _get(String path,
@@ -233,8 +272,25 @@ class GmVod {
     return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
   }
 
-  static Future<Map<String, dynamic>> home(String kind) =>
-      _get('/vod/home', {'kind': kind});
+  /// Raderna för Hem (home), Filmer (movie), Serier (series) eller Barn
+  /// (kids). [service] filtrerar allt på en tjänst.
+  static Future<Map<String, dynamic>> home(String kind, {String? service}) =>
+      _get(
+          '/vod/home', {'kind': kind, if (service != null) 'service': service});
+
+  /// Lägger till eller tar bort en titel i profilens Min lista.
+  static Future<bool> setMyList(int title, bool on) async {
+    try {
+      final res = await http
+          .post(await _uri('/vod/mylist'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'profile': profile, 'title': title, 'on': on}))
+          .timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static Future<Map<String, dynamic>> service(String id, String kind) =>
       _get('/vod/service/$id', {'kind': kind});

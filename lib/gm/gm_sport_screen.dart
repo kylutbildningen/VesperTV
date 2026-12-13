@@ -577,7 +577,7 @@ class _GmSportScreenState extends State<GmSportScreen> {
                         Padding(
                           padding:
                               const EdgeInsets.only(right: _pitch - _cardW),
-                          child: _EventCard(s.events[i],
+                          child: GmEventCard(s.events[i],
                               now: now,
                               focused: i == focused,
                               replay: s.events[i].stateAt(now) ==
@@ -688,9 +688,12 @@ class _Shade extends StatelessWidget {
 }
 
 /// Eventkort: programbilden om den finns, annars kanalens logga utan ruta.
-class _EventCard extends StatelessWidget {
-  const _EventCard(this.e,
-      {required this.now, required this.focused, required this.replay});
+class GmEventCard extends StatelessWidget {
+  const GmEventCard(this.e,
+      {super.key,
+      required this.now,
+      required this.focused,
+      required this.replay});
   final GmSportEvent e;
   final DateTime now;
   final bool focused;

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Vesper GM: Live-start (designens "1. Hem / Live TV").
+// Vesper GM: Live-start (designens "1. Hem / Live TV"), under TV-ikonen.
+//
+//   Appen börjar med profilvalet och öppnar sedan Hem (den blandade
+//   startsidan), eller Barnsidan för en barnprofil. Live-start ligger kvar
+//   underst och nås med TV-ikonen i menyn.
 //
 //   Menyrad till vänster (hubbens grupper som ikoner), valt program uppe till
 //   vänster med programbilden bakom, kanalkort i rad och "Populärt på TV just
@@ -23,14 +27,16 @@ import '../services/app_exit.dart';
 import '../services/epg_service.dart';
 import '../services/playback_service.dart';
 import '../services/playlist_manager.dart';
-import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
 import 'gm_guide_screen.dart';
 import 'gm_kids_screen.dart';
 import 'gm_play.dart';
+import 'gm_profile_screen.dart';
+import 'gm_profiles.dart';
 import 'gm_search_screen.dart';
 import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
+import 'gm_vod.dart';
 import 'gm_vod_screen.dart';
 
 enum _Zone { rail, channels, popular }
@@ -51,8 +57,8 @@ class _GmLiveHomeState extends State<GmLiveHome> {
   late EpgService _epg;
 
   var _zone = _Zone.channels;
-  var _railIndex = 1;
-  var _section = GmSection.hem;
+  var _railIndex = gmRailIndexOf('sverige');
+  var _section = GmSection.sverige;
   var _chanIndex = 0;
   var _popIndex = 0;
 
@@ -90,6 +96,28 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     _listTimer =
         Timer.periodic(const Duration(minutes: 20), (_) => _refreshList());
     Timer(const Duration(seconds: 12), _refreshList);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startup());
+  }
+
+  /// Profilvalet först, sedan Hem (eller Barn). Svarar inte hubben visas
+  /// Live-start som förut.
+  Future<void> _startup() async {
+    if (!GmVod.enabled) return;
+    await GmProfiles.load();
+    if (!mounted || GmProfiles.all.isEmpty) return;
+    await _pickProfile();
+  }
+
+  Future<void> _pickProfile() async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<bool>(builder: (_) => const GmProfileScreen()));
+    if (!mounted) return;
+    _focus.requestFocus();
+    _zone = _Zone.rail;
+    _railIndex = gmRailIndexOf('sverige');
+    setState(() {});
+    if (GmProfiles.active == null) return;
+    _openRail(gmRailIndexOf(GmProfiles.kids ? 'barn' : 'hem'));
   }
 
   Timer? _listTimer;
@@ -299,6 +327,10 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     _railIndex = index;
     final id = gmRailItems[index].id;
     switch (id) {
+      case 'profil':
+        unawaited(_pickProfile());
+      case 'hem':
+        _push(const GmVodScreen(home: true));
       case 'sok':
         _push(const GmSearchScreen());
       case 'installningar':
@@ -339,7 +371,14 @@ class _GmLiveHomeState extends State<GmLiveHome> {
       if (!mounted) return;
       _focus.requestFocus();
       _recompute();
-      if (picked is String) _openRail(gmRailIndexOf(picked));
+      if (picked is String) {
+        _openRail(gmRailIndexOf(picked));
+      } else if (GmProfiles.kids) {
+        // En barnprofil ser aldrig Live-start.
+        _openRail(gmRailIndexOf('barn'));
+      } else {
+        setState(() => _railIndex = gmRailIndexOf('sverige'));
+      }
     });
   }
 
@@ -427,7 +466,6 @@ class _GmLiveHomeState extends State<GmLiveHome> {
                 child: GmRail(
                   selected: _section.name,
                   focused: _zone == _Zone.rail ? _railIndex : null,
-                  profile: context.read<ViewerProfileService>().active.name,
                   onTap: (i) {
                     _zone = _Zone.rail;
                     _openRail(i);

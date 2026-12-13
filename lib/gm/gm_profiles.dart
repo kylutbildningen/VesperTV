@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Vesper GM: profiler ("Vem tittar?"). Profilerna ligger i hubben (namn, färg,
+// barnprofil); position, sett-status, Min lista och historik hör till en
+// profil. Vald profil sparas på enheten.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'gm_hub.dart';
+
+class GmProfile {
+  const GmProfile(this.id, this.name, this.color, this.kids);
+  final int id;
+  final String name;
+  final Color color;
+  final bool kids;
+
+  String get initial =>
+      name.trim().isEmpty ? '?' : name.trim().substring(0, 1).toUpperCase();
+
+  String get hex =>
+      '#${(color.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  static Color parseColor(String? s) {
+    final v = int.tryParse((s ?? '').replaceFirst('#', ''), radix: 16);
+    return v == null ? const Color(0xFF8E3A8C) : Color(0xFF000000 | v);
+  }
+
+  factory GmProfile.fromJson(Map<String, dynamic> j) => GmProfile(
+      (j['id'] as num).toInt(),
+      j['name'] as String? ?? '',
+      parseColor(j['color'] as String?),
+      j['kids'] == true);
+}
+
+class GmProfiles {
+  GmProfiles._();
+
+  static const _key = 'gm_profile_id';
+  static const colors = [
+    Color(0xFF8E3A8C),
+    Color(0xFFD9693C),
+    Color(0xFF2C6FA8),
+    Color(0xFF2E7A6A),
+    Color(0xFF7A2E3A),
+    Color(0xFF5A6A2E),
+    Color(0xFF7A5A2E),
+    Color(0xFF4A3A6E),
+  ];
+
+  static List<GmProfile> all = const [];
+  static GmProfile? active;
+
+  /// Barnprofil: bara Barnsidan, barnkanaler och barnvänlig film och serier.
+  static bool get kids => active?.kids ?? false;
+
+  static void _set(Object? list) {
+    all = [
+      for (final p in (list as List? ?? const []))
+        GmProfile.fromJson(p as Map<String, dynamic>)
+    ];
+    final id = active?.id;
+    if (id != null) {
+      active = all.where((p) => p.id == id).firstOrNull;
+    }
+  }
+
+  static Map<String, dynamic> _body(http.Response res) {
+    if (res.statusCode != 200) {
+      throw Exception('Hubben svarade ${res.statusCode}');
+    }
+    return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  /// Hämtar profilerna och den senast valda. Tom lista om hubben inte svarar.
+  static Future<List<GmProfile>> load() async {
+    if (!GmHub.enabled) return all;
+    try {
+      final res = await http
+          .get(Uri.parse('${await GmHub.base()}/vod/profiles'))
+          .timeout(const Duration(seconds: 10));
+      _set(_body(res)['profiles']);
+      if (active == null) {
+        final saved = (await SharedPreferences.getInstance()).getInt(_key);
+        active = all.where((p) => p.id == saved).firstOrNull;
+      }
+    } catch (e) {
+      debugPrint('GM: profilerna gick inte att hämta (${e.runtimeType})');
+    }
+    return all;
+  }
+
+  static Future<void> select(GmProfile p) async {
+    active = p;
+    await (await SharedPreferences.getInstance()).setInt(_key, p.id);
+  }
+
+  /// Sparar en profil (id null = ny). Kastar om hubben säger nej.
+  static Future<void> save(int? id,
+      {required String name, required Color color, required bool kids}) async {
+    final uri = Uri.parse(
+        '${await GmHub.base()}/vod/profiles${id == null ? '' : '/$id'}');
+    final body = jsonEncode({
+      'name': name,
+      'color': GmProfile(0, '', color, false).hex,
+      'kids': kids
+    });
+    const headers = {'Content-Type': 'application/json'};
+    final res = await (id == null
+            ? http.post(uri, headers: headers, body: body)
+            : http.put(uri, headers: headers, body: body))
+        .timeout(const Duration(seconds: 10));
+    _set(_body(res)['profiles']);
+  }
+
+  static Future<void> delete(int id) async {
+    final res = await http
+        .delete(Uri.parse('${await GmHub.base()}/vod/profiles/$id'))
+        .timeout(const Duration(seconds: 10));
+    _set(_body(res)['profiles']);
+  }
+}
