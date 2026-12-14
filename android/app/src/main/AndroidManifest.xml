@@ -54,6 +54,7 @@
 
     <application
         android:label="${appLabel}"
+        android:allowBackup="${allowBackup}"
         android:name="${applicationName}"
         android:icon="${appIcon}"
         android:banner="${appBanner}"

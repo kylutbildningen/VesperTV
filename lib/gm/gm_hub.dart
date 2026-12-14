@@ -6,7 +6,6 @@
 // egen lista. Hemnätets adress ges vid bygget; inloggningen står i gm_auth.dart.
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
 
 import '../models/channel.dart';
 import 'gm_auth.dart';
@@ -161,7 +160,7 @@ class GmHub {
     }
     _checked = DateTime.now();
     try {
-      final res = await http
+      final res = await gmHttp
           .get(Uri.parse('$_local/out/health.json'))
           .timeout(const Duration(milliseconds: 1500));
       _origin = res.statusCode == 200 ? _local : _remote;
@@ -171,8 +170,11 @@ class GmHub {
     return _origin;
   }
 
-  /// Adressen för appens anrop: <hubb>/app/<enhetstoken>.
-  static Future<String> base() async => '${await origin()}${GmAuth.path}';
+  /// Adressen för appens anrop: <hubb>/app (token går som Authorization).
+  static Future<String> base() async => '${await origin()}/app';
+
+  /// Den adress som användes senast, utan sökväg (hubbens öppna bilder).
+  static String get current => _origin;
 
   /// Senaste kanaltester (token -> status).
   Map<String, GmHealth> health = const {};
@@ -181,7 +183,7 @@ class GmHub {
 
   Future<void> loadHealth() async {
     try {
-      final res = await http
+      final res = await gmHttp
           .get(Uri.parse('${await base()}/out/health.json'))
           .timeout(const Duration(seconds: 10));
       if (res.statusCode != 200) return;
@@ -202,7 +204,7 @@ class GmHub {
   Future<bool> reportBroken(String token) async {
     if (token.isEmpty) return false;
     try {
-      final res = await http
+      final res = await gmHttp
           .post(Uri.parse('${await base()}/health/report/$token'))
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
@@ -220,7 +222,7 @@ class GmHub {
         DateTime.now().difference(_sportsAt!) < const Duration(minutes: 2)) {
       return cached;
     }
-    final res = await http
+    final res = await gmHttp
         .get(Uri.parse('${await base()}/out/sports.json'))
         .timeout(const Duration(seconds: 15));
     if (!GmAuth.check(res) || res.statusCode != 200) {

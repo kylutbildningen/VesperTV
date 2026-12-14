@@ -58,6 +58,8 @@ android {
         }
         manifestPlaceholders += mapOf(
             "appLabel" to (if (vesperGm) "Vesper GM" else if (vesperAlpha) "VesperTV Alpha" else "VesperTV"),
+            // Vesper GM: no Android backup of the app's data (account, playlist caches).
+            "allowBackup" to (if (vesperGm) "false" else "true"),
             "appIcon" to (if (vesperAlpha) "@mipmap/vespertv_alpha_launcher" else "@mipmap/vespertv_launcher"),
             "appBanner" to (if (vesperAlpha) "@drawable/vespertv_alpha_banner" else "@drawable/vespertv_banner"),
             // Launcher cards and the sync page open the app through this scheme: the alpha's own, or a

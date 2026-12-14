@@ -11,7 +11,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import '../models/channel.dart';
@@ -243,7 +242,7 @@ class GmVod {
 
   /// Hubbens bilder med relativ adress (leverantörens bilder går via hubben).
   static String abs(String url) =>
-      url.startsWith('/') && _base.isNotEmpty ? '$_base$url' : url;
+      url.startsWith('/') && _base.isNotEmpty ? '${GmHub.current}$url' : url;
 
   static Future<Uri> _uri(String path, [Map<String, String>? query]) async {
     _base = await GmHub.base();
@@ -264,7 +263,7 @@ class GmVod {
 
   static Future<Map<String, dynamic>> _get(String path,
       [Map<String, String>? query]) async {
-    final res = await http
+    final res = await gmHttp
         .get(await _uri(path, query))
         .timeout(const Duration(seconds: 30));
     if (!GmAuth.check(res) || res.statusCode != 200) {
@@ -282,7 +281,7 @@ class GmVod {
   /// Lägger till eller tar bort en titel i profilens Min lista.
   static Future<bool> setMyList(int title, bool on) async {
     try {
-      final res = await http
+      final res = await gmHttp
           .post(await _uri('/vod/mylist'),
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({'profile': profile, 'title': title, 'on': on}))
@@ -310,7 +309,7 @@ class GmVod {
   static Future<void> savePosition(GmVodPlay p, Duration pos, Duration dur,
       {bool? watched}) async {
     try {
-      await http
+      await gmHttp
           .post(await _uri('/vod/position'),
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode({
@@ -359,6 +358,19 @@ class GmVod {
 
   static Future<Channel> _channelFor(GmVodPlay p) async {
     _base = await GmHub.base();
+    // Spelaren kan inte skicka Authorization: hubben ger en biljett som bara
+    // gäller den här enheten och den här strömmen, i sex timmar.
+    final path = '/vod/play/${p.series ? 'episode' : 'movie'}/${p.id}.${p.ext}';
+    final res = await gmHttp
+        .post(Uri.parse('$_base/enhet/biljett'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'path': path}))
+        .timeout(const Duration(seconds: 10));
+    if (!GmAuth.check(res) || res.statusCode != 200) {
+      throw Exception('Hubben svarade ${res.statusCode}');
+    }
+    final ticketUrl =
+        (jsonDecode(utf8.decode(res.bodyBytes)) as Map)['url'] as String;
     // 'arc_vod_': en titel utan spellista bakom sig (som Vespers höjdpunkter),
     // annars vägrar PlaybackService med "spellistan är avstängd".
     final raw = 'arc_vod_gm_${p.series ? 'e' : 'm'}_${p.id}';
@@ -368,7 +380,7 @@ class GmVod {
       playlistId: playlistId,
       name: p.title,
       group: '',
-      url: '$_base/vod/play/${p.series ? 'episode' : 'movie'}/${p.id}.${p.ext}',
+      url: '${GmHub.current}$ticketUrl',
       logoUrl: p.poster.isEmpty ? null : p.poster,
       onDemand: true,
       transientPlayback: true,

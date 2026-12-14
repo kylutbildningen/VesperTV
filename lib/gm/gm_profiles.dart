@@ -80,7 +80,7 @@ class GmProfiles {
   static Future<List<GmProfile>> load() async {
     if (!GmHub.enabled) return all;
     try {
-      final res = await http
+      final res = await gmHttp
           .get(Uri.parse('${await GmHub.base()}/vod/profiles'))
           .timeout(const Duration(seconds: 10));
       _set(_body(res)['profiles']);
@@ -111,14 +111,14 @@ class GmProfiles {
     });
     const headers = {'Content-Type': 'application/json'};
     final res = await (id == null
-            ? http.post(uri, headers: headers, body: body)
-            : http.put(uri, headers: headers, body: body))
+            ? gmHttp.post(uri, headers: headers, body: body)
+            : gmHttp.put(uri, headers: headers, body: body))
         .timeout(const Duration(seconds: 10));
     _set(_body(res)['profiles']);
   }
 
   static Future<void> delete(int id) async {
-    final res = await http
+    final res = await gmHttp
         .delete(Uri.parse('${await GmHub.base()}/vod/profiles/$id'))
         .timeout(const Duration(seconds: 10));
     _set(_body(res)['profiles']);

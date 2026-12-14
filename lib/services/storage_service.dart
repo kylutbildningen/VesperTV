@@ -15,8 +15,6 @@ import 'local_playlist_files.dart';
 import 'm3u_refusal.dart';
 import 'playlist_user_agent.dart';
 import 'sync_profile_match.dart' show syncProfileNameKey;
-import '../gm/gm_xtream.dart';
-import '../utils/alpha_build.dart';
 import '../utils/adult_groups.dart';
 import '../utils/app_store.dart';
 import '../utils/constants.dart';
@@ -450,9 +448,7 @@ class StorageService {
     }
     final decoded = jsonDecode(raw) as List<dynamic>;
     final playlists = decoded
-        .map((e) => e as Map<String, dynamic>)
-        // Vesper GM: the hub playlist's login lives in secure storage only.
-        .map((e) => PlaylistProfile.fromJson(kGmBuild ? GmXtream.fill(e) : e))
+        .map((e) => PlaylistProfile.fromJson(e as Map<String, dynamic>))
         .toList();
     PlaylistUserAgent.instance.notePlaylists(playlists);
     return playlists;
@@ -462,9 +458,7 @@ class StorageService {
     PlaylistUserAgent.instance.notePlaylists(playlists);
     return _prefs.setString(
       AppConstants.keyPlaylists,
-      jsonEncode(playlists
-          .map((p) => kGmBuild ? GmXtream.strip(p.toJson()) : p.toJson())
-          .toList()),
+      jsonEncode(playlists.map((p) => p.toJson()).toList()),
     );
   }
 

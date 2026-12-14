@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Vesper GM: kontots Xtream-lista läggs in av sig själv.
+// Vesper GM: kontots Xtream-lista läggs in av sig själv, utan att
+// inloggningen sparas någon annanstans än i flutter_secure_storage.
 //
-//   Efter inloggningen hämtas kontots Xtream-uppgifter från hubben med
-//   enhetens token (/enhet/xtream) och listan läggs till. Användarnamn och
-//   lösenord finns bara i flutter_secure_storage: listan sparas utan dem i
-//   inställningarna (strip) och får dem tillbaka när den läses (fill).
+//   Vesper skriver strömadresser (med användarnamn och lösenord) i sin
+//   kanalcache, katalogdatabas och "senast spelade". Därför får listan aldrig
+//   den riktiga inloggningen: den pekar på en mellanhand i appen
+//   (http://127.0.0.1:<port>) med ett lokalt påhittat lösenord som bara
+//   gäller på den här enheten. Mellanhanden byter ut det mot kontots riktiga
+//   uppgifter, som hämtas från hubben med enhetens token (/enhet/xtream) och
+//   bara finns i säker lagring, och skickar anropet vidare till hubben.
 //   Vid utloggning tas listan och uppgifterna bort.
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:http/http.dart' as http;
 
 import '../models/playlist_profile.dart';
 import '../services/playlist_manager.dart';
@@ -24,88 +30,204 @@ class GmXtream {
 
   static const _key = 'gm_xtream';
   static const _newId = 'gm_hubb';
+  static const _localUser = 'gm';
+  static const _ports = [48733, 48734, 48735, 48736, 0];
   static const _storage = FlutterSecureStorage();
 
-  /// server, username, password, playlist (listans id).
+  /// username, password (kontots riktiga), local (enhetens påhittade
+  /// lösenord), playlist (listans id).
   static Map<String, String>? _creds;
+  static HttpServer? _server;
+  static HttpClient? _client;
   static var _busy = false;
 
-  /// Läses innan appen läser sina listor (lib/main.dart).
+  /// Läses innan appen läser sina listor (lib/main.dart): mellanhanden ska
+  /// svara när listan laddas.
   static Future<void> load() async {
     try {
       final raw = await _storage.read(key: _key);
-      if (raw == null) return;
-      _creds = (jsonDecode(raw) as Map).cast<String, String>();
+      if (raw != null) _creds = (jsonDecode(raw) as Map).cast<String, String>();
     } catch (e) {
       debugPrint('GM: listans uppgifter gick inte att läsa (${e.runtimeType})');
     }
+    await _start();
   }
 
   static Future<void> _save() =>
       _storage.write(key: _key, value: jsonEncode(_creds));
 
-  /// Inställningarna får listan utan inloggning.
-  static Map<String, dynamic> strip(Map<String, dynamic> json) {
-    final c = _creds;
-    if (c == null || json['id'] != c['playlist']) return json;
-    return {...json, 'xtreamUsername': null, 'xtreamPassword': null};
+  static String get _address => 'http://127.0.0.1:${_server?.port ?? 0}';
+
+  // ---------- Mellanhanden ----------
+  static Future<void> _start() async {
+    if (_server != null) return;
+    for (final port in _ports) {
+      try {
+        final server =
+            await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+        server.idleTimeout = null;
+        _client = HttpClient()
+          ..autoUncompress = false
+          ..connectionTimeout = const Duration(seconds: 10)
+          ..idleTimeout = const Duration(seconds: 30);
+        _server = server;
+        server.listen((r) => unawaited(_handle(r)), onError: (_) {});
+        return;
+      } catch (_) {}
+    }
+    debugPrint('GM: mellanhanden för listan kunde inte startas');
   }
 
-  /// Listan får sin inloggning tillbaka när den läses.
-  static Map<String, dynamic> fill(Map<String, dynamic> json) {
-    final c = _creds;
-    if (c == null || json['id'] != c['playlist']) return json;
-    return {
-      ...json,
-      'xtreamUsername': c['username'],
-      'xtreamPassword': c['password'],
+  /// Byter det lokala lösenordet mot kontots uppgifter, eller null om anropet
+  /// inte är listans.
+  static Uri? _upstream(Uri uri, String origin, Map<String, String> c) {
+    final local = c['local']!;
+    final seg = uri.pathSegments;
+    const streams = {'live', 'movie', 'series', 'timeshift'};
+    if (seg.length >= 4 && streams.contains(seg[0])) {
+      if (seg[1] != _localUser || seg[2] != local) return null;
+      final path = [seg[0], c['username']!, c['password']!, ...seg.skip(3)]
+          .map(Uri.encodeComponent)
+          .join('/');
+      return Uri.parse('$origin/$path')
+          .replace(query: uri.hasQuery ? uri.query : null);
+    }
+    const apis = {
+      '/player_api.php',
+      '/get.php',
+      '/xmltv.php',
+      '/streaming/timeshift.php'
     };
+    if (!apis.contains(uri.path)) return null;
+    final q = Map<String, String>.from(uri.queryParameters);
+    if (q['username'] != _localUser || q['password'] != local) return null;
+    q['username'] = c['username']!;
+    q['password'] = c['password']!;
+    return Uri.parse('$origin${uri.path}').replace(queryParameters: q);
   }
 
-  /// Efter inloggning: hämta uppgifterna och lägg till listan om den saknas.
+  static Future<void> _handle(HttpRequest req) async {
+    final out = req.response;
+    try {
+      final c = _creds;
+      final up = c == null || c['local'] == null
+          ? null
+          : _upstream(req.uri, await GmHub.origin(), c);
+      if (up == null || (req.method != 'GET' && req.method != 'HEAD')) {
+        out.statusCode = HttpStatus.forbidden;
+        await out.close();
+        return;
+      }
+      final call = await _client!.openUrl(req.method, up);
+      call.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+      for (final h in const ['range', 'user-agent', 'accept']) {
+        final v = req.headers.value(h);
+        if (v != null) call.headers.set(h, v);
+      }
+      final res = await call.close();
+      out.statusCode = res.statusCode;
+      out.bufferOutput = false;
+      for (final h in const [
+        'content-type',
+        'content-range',
+        'accept-ranges',
+        'cache-control',
+        'last-modified',
+        'etag',
+      ]) {
+        final v = res.headers.value(h);
+        if (v != null) out.headers.set(h, v);
+      }
+      if (req.uri.path == '/player_api.php' && req.method == 'GET') {
+        // Svaret nämner kontots inloggning: byt tillbaka innan appen sparar det.
+        final body = await utf8.decodeStream(res);
+        final bytes = utf8.encode(body
+            .replaceAll(jsonEncode(c!['password']), jsonEncode(c['local']))
+            .replaceAll(jsonEncode(c['username']), jsonEncode(_localUser))
+            .replaceAll(c['password']!, c['local']!));
+        out.contentLength = bytes.length;
+        out.add(bytes);
+        await out.close();
+        return;
+      }
+      if (res.contentLength >= 0) out.contentLength = res.contentLength;
+      await out.addStream(res);
+      await out.close();
+    } catch (_) {
+      // Spelaren stängde, eller hubben svarade inte: avsluta tyst.
+      try {
+        out.statusCode = HttpStatus.badGateway;
+      } catch (_) {}
+      try {
+        await out.close();
+      } catch (_) {}
+    }
+  }
+
+  // ---------- Listan ----------
+  static String _secret() {
+    final r = Random.secure();
+    return base64Url
+        .encode(List<int>.generate(18, (_) => r.nextInt(256)))
+        .replaceAll('=', '');
+  }
+
+  /// Efter inloggning: hämta uppgifterna och se till att listan finns och
+  /// pekar på mellanhanden.
   static Future<void> ensure(
       PlaylistManager manager, StorageService storage) async {
     if (_busy || !GmAuth.signedIn) return;
     _busy = true;
     try {
+      await _start();
+      if (_server == null) return;
       var c = _creds;
       if (c == null) {
-        final res = await http
+        final res = await gmHttp
             .get(Uri.parse('${await GmHub.base()}/enhet/xtream'))
             .timeout(const Duration(seconds: 10));
         if (!GmAuth.check(res) || res.statusCode != 200) return;
         final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map;
         final user = j['username'] as String?;
         final pass = j['password'] as String?;
-        final server = j['server'] as String?;
-        if (user == null || pass == null || server == null) return;
-        c = {'server': server, 'username': user, 'password': pass};
+        if (user == null || pass == null) return;
+        c = {'username': user, 'password': pass, 'local': _secret()};
+        _creds = c;
+        await _save();
       }
       final all = storage.getPlaylists();
-      if (c['playlist'] != null && all.any((p) => p.id == c!['playlist'])) {
-        _creds = c;
-        return;
-      }
-      // En lista som redan är inlagd för hand med samma inloggning tas över.
-      final mine = all
-          .where(
-              (p) => p.mode == 'xtream' && p.xtreamUsername == c!['username'])
-          .firstOrNull;
+      // Listan som redan är vår, eller en som lagts in för hand med kontots
+      // inloggning: den tas över och sparas om utan inloggningen.
+      final mine = all.where((p) => p.id == c!['playlist']).firstOrNull ??
+          all
+              .where((p) =>
+                  p.mode == 'xtream' && p.xtreamUsername == c!['username'])
+              .firstOrNull;
       if (mine != null) {
-        _creds = {...c, 'playlist': mine.id};
-        await _save();
-        await storage.setPlaylists(all); // sparas om utan inloggning
+        if (c['playlist'] != mine.id) {
+          _creds = c = {...c, 'playlist': mine.id};
+          await _save();
+        }
+        if (mine.xtreamServer != _address ||
+            mine.xtreamUsername != _localUser ||
+            mine.xtreamPassword != c['local']) {
+          await manager.updatePlaylist(mine.copyWith(
+              xtreamServer: _address,
+              xtreamUsername: _localUser,
+              xtreamPassword: c['local']));
+          await manager.loadPlaylist(mine.id);
+        }
         return;
       }
-      _creds = {...c, 'playlist': _newId};
+      _creds = c = {...c, 'playlist': _newId};
       await _save();
       await manager.addPlaylist(PlaylistProfile(
         id: _newId,
         name: GmAuth.list.isEmpty ? 'Golden Monkey TV' : GmAuth.list,
         mode: 'xtream',
-        xtreamServer: c['server'],
-        xtreamUsername: c['username'],
-        xtreamPassword: c['password'],
+        xtreamServer: _address,
+        xtreamUsername: _localUser,
+        xtreamPassword: c['local'],
         sortOrder: all.length,
         createdAt: DateTime.now(),
       ));

@@ -6,7 +6,8 @@
 //   /device/token tills kontots ägare har godkänt enheten på
 //   epg.goldenmonkey.tv/aktivera. Svaret är en enhetstoken som sparas i
 //   flutter_secure_storage och aldrig i inställningar, loggar eller backup.
-//   Alla anrop till hubben går sedan som <hubb>/app/<token>/...
+//   Alla anrop till hubben går sedan som <hubb>/app/<väg> med
+//   Authorization: Bearer; spelaren får en kortlivad biljett (GmVod).
 //
 //   401 från hubben: token är borttagen eller spärrad -> den raderas och
 //   inloggningsskärmen visas. 403 account_expired / account_disabled: kontot
@@ -19,6 +20,23 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'gm_hub.dart';
+
+/// Anrop till hubben: enhetens token går som Authorization: Bearer på
+/// appens vägar (/app/...), aldrig i adressen.
+final http.Client gmHttp = _GmClient();
+
+class _GmClient extends http.BaseClient {
+  final _inner = http.Client();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final token = GmAuth._token;
+    if (token != null && request.url.path.startsWith('/app/')) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+    return _inner.send(request);
+  }
+}
 
 enum GmAuthState { unknown, signedOut, signedIn, expired, disabled }
 
@@ -63,9 +81,6 @@ class GmAuth {
 
   static bool get signedIn => _token != null;
 
-  /// "/app/<token>" efter hubbens adress, tomt utan inloggning.
-  static String get path => _token == null ? '' : '/app/$_token';
-
   /// Banner de sista sju dagarna: "Kontot går ut om X dagar".
   static String? get expiryBanner {
     final d = daysLeft;
@@ -94,7 +109,7 @@ class GmAuth {
   static Future<void> refresh() async {
     if (_token == null) return;
     try {
-      final res = await http
+      final res = await gmHttp
           .get(Uri.parse('${await GmHub.base()}/enhet/me'))
           .timeout(const Duration(seconds: 10));
       if (!check(res) || res.statusCode != 200) return;
@@ -153,7 +168,7 @@ class GmAuth {
   static Future<void> signOut() async {
     if (_token != null) {
       try {
-        await http
+        await gmHttp
             .post(Uri.parse('${await GmHub.base()}/enhet/logout'))
             .timeout(const Duration(seconds: 8));
       } catch (_) {}
@@ -164,7 +179,7 @@ class GmAuth {
   // ---------- Enhetskod ----------
   static Future<GmDeviceCode?> requestCode({required bool tv}) async {
     try {
-      final res = await http
+      final res = await gmHttp
           .post(Uri.parse('${await GmHub.origin()}/device/code'), body: {
         'device_type': tv ? 'tv' : 'mobile',
         'device_name': tv ? 'Vesper GM (tv)' : 'Vesper GM (mobil)',
@@ -188,7 +203,7 @@ class GmAuth {
 
   static Future<GmPoll> poll(GmDeviceCode code) async {
     try {
-      final res = await http
+      final res = await gmHttp
           .post(Uri.parse('${await GmHub.origin()}/device/token'), body: {
         'device_code': code.deviceCode
       }).timeout(const Duration(seconds: 10));
