@@ -3,12 +3,13 @@
 // Vesper GM: klient mot EPG-hubbens färdiga listor (sports.json och
 // health.json). Hubben bygger sportsändningar med gren, liga och alla kanaler
 // som visar samma match (PPV inräknat); uppspelningen går sedan genom Vespers
-// egen lista. Adresserna ges vid bygget och checkas aldrig in.
+// egen lista. Hemnätets adress ges vid bygget; inloggningen står i gm_auth.dart.
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 import '../models/channel.dart';
+import 'gm_auth.dart';
 
 const String kGmHubUrl = String.fromEnvironment('GM_HUB_URL');
 const String kGmHubRemote = String.fromEnvironment('GM_HUB_REMOTE');
@@ -135,31 +136,43 @@ class GmHub {
 
   static String _strip(String u) => u.replaceAll(RegExp(r'/+$'), '');
   static final _local = _strip(kGmHubUrl);
-  static final _remote = _strip(kGmHubRemote);
-  static String _base = _local.isNotEmpty ? _local : _remote;
+
+  /// Den publika adressen utan sökväg. Äldre byggen gav en appnyckel i
+  /// adressen (/app/<nyckel>): den används inte längre, enhetens token gäller.
+  static final _remote = _originOf(_strip(kGmHubRemote));
+  static String _origin = _local.isNotEmpty ? _local : _remote;
   static DateTime? _checked;
+
+  static String _originOf(String u) {
+    final uri = Uri.tryParse(u);
+    return uri == null || !uri.hasScheme ? u : uri.origin;
+  }
 
   static bool get enabled => _local.isNotEmpty || _remote.isNotEmpty;
 
   /// Hubben i hemnätet om den svarar snabbt, annars den publika adressen.
-  static Future<String> base() async {
-    if (_remote.isEmpty || _local.isEmpty) return _base;
+  /// Utan sökväg: för inloggningen (/device/code, /device/token).
+  static Future<String> origin() async {
+    if (_remote.isEmpty || _local.isEmpty) return _origin;
     final at = _checked;
     if (at != null &&
         DateTime.now().difference(at) < const Duration(minutes: 2)) {
-      return _base;
+      return _origin;
     }
     _checked = DateTime.now();
     try {
       final res = await http
           .get(Uri.parse('$_local/out/health.json'))
           .timeout(const Duration(milliseconds: 1500));
-      _base = res.statusCode == 200 ? _local : _remote;
+      _origin = res.statusCode == 200 ? _local : _remote;
     } catch (_) {
-      _base = _remote;
+      _origin = _remote;
     }
-    return _base;
+    return _origin;
   }
+
+  /// Adressen för appens anrop: <hubb>/app/<enhetstoken>.
+  static Future<String> base() async => '${await origin()}${GmAuth.path}';
 
   /// Senaste kanaltester (token -> status).
   Map<String, GmHealth> health = const {};
@@ -210,7 +223,7 @@ class GmHub {
     final res = await http
         .get(Uri.parse('${await base()}/out/sports.json'))
         .timeout(const Duration(seconds: 15));
-    if (res.statusCode != 200) {
+    if (!GmAuth.check(res) || res.statusCode != 200) {
       throw Exception('Hubben svarade ${res.statusCode}');
     }
     final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;

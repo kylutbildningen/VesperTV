@@ -445,6 +445,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
             if (_mode != _Mode.hidden || _notice != null)
               Positioned.fill(
                 child: GmCanvas(
+                  banner: false,
                   color: Colors.transparent,
                   child: Stack(children: [
                     if (_mode != _Mode.hidden)

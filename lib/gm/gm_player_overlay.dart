@@ -508,6 +508,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
               if (_mode != _Mode.none || _notice != null)
                 Positioned.fill(
                   child: GmCanvas(
+                    banner: false,
                     color: Colors.transparent,
                     child: Stack(children: [
                       if (_mode == _Mode.strip ||

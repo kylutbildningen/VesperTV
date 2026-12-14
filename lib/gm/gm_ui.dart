@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 
 import '../models/channel.dart';
 import '../models/epg_program.dart';
+import 'gm_auth.dart';
 import 'gm_profiles.dart';
 
 const gmBg = Color(0xFF06101A);
@@ -45,9 +46,13 @@ TextStyle gmStyle(double size,
 
 /// Ritytan 1920×1080, skalad till skärmen.
 class GmCanvas extends StatelessWidget {
-  const GmCanvas({super.key, required this.child, this.color = gmBg});
+  const GmCanvas(
+      {super.key, required this.child, this.color = gmBg, this.banner = true});
   final Widget child;
   final Color color;
+
+  /// Visar "Kontot går ut om X dagar" överst de sista sju dagarna.
+  final bool banner;
 
   @override
   Widget build(BuildContext context) {
@@ -60,10 +65,48 @@ class GmCanvas extends StatelessWidget {
           child: MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(size: gmCanvasSize, textScaler: TextScaler.noScaling),
-            child: DefaultTextStyle(style: gmStyle(22), child: child),
+            child: DefaultTextStyle(
+              style: gmStyle(22),
+              child: banner
+                  ? Stack(children: [
+                      Positioned.fill(child: child),
+                      const Positioned(
+                          top: 22, left: 0, right: 0, child: _GmExpiryBanner()),
+                    ])
+                  : child,
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _GmExpiryBanner extends StatelessWidget {
+  const _GmExpiryBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: GmAuth.info,
+      builder: (context, _, __) {
+        final text = GmAuth.expiryBanner;
+        if (text == null) return const SizedBox.shrink();
+        return IgnorePointer(
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
+              decoration: BoxDecoration(
+                  color: const Color(0xF03D3220),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: const Color(0xFFE0A63B), width: 2)),
+              child: Text(text,
+                  style: gmStyle(22,
+                      weight: FontWeight.w600, color: const Color(0xFFF2C66B))),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -235,6 +278,7 @@ const _gmRailAll = [
   GmRailItem('barn', 'Barn', Icons.child_care),
   GmRailItem('sport', 'Sport', Icons.sports_soccer),
   GmRailItem('ppv', 'PPV', Icons.receipt_long_outlined),
+  GmRailItem('konto', 'Konto', Icons.account_circle_outlined),
   GmRailItem('installningar', 'Inställningar', Icons.settings_outlined),
 ];
 

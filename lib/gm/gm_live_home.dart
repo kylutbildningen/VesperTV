@@ -30,6 +30,7 @@ import '../services/playlist_manager.dart';
 import 'gm_data.dart';
 import 'gm_guide_screen.dart';
 import 'gm_kids_screen.dart';
+import 'gm_login_screen.dart';
 import 'gm_play.dart';
 import 'gm_profile_screen.dart';
 import 'gm_profiles.dart';
@@ -333,6 +334,8 @@ class _GmLiveHomeState extends State<GmLiveHome> {
         _push(const GmVodScreen(home: true));
       case 'sok':
         _push(const GmSearchScreen());
+      case 'konto':
+        _push(const GmAccountScreen());
       case 'installningar':
         _push(const SettingsMenuScreen());
       case 'tabla':

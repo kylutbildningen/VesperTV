@@ -17,6 +17,7 @@ import 'package:provider/provider.dart';
 import '../models/channel.dart';
 import '../screens/player_screen.dart';
 import '../services/playback_service.dart';
+import 'gm_auth.dart';
 import 'gm_hub.dart';
 import 'gm_profiles.dart';
 
@@ -266,7 +267,7 @@ class GmVod {
     final res = await http
         .get(await _uri(path, query))
         .timeout(const Duration(seconds: 30));
-    if (res.statusCode != 200) {
+    if (!GmAuth.check(res) || res.statusCode != 200) {
       throw Exception('Hubben svarade ${res.statusCode}');
     }
     return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;

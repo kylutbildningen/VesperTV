@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'gm_auth.dart';
 import 'gm_hub.dart';
 
 class GmProfile {
@@ -69,7 +70,7 @@ class GmProfiles {
   }
 
   static Map<String, dynamic> _body(http.Response res) {
-    if (res.statusCode != 200) {
+    if (!GmAuth.check(res) || res.statusCode != 200) {
       throw Exception('Hubben svarade ${res.statusCode}');
     }
     return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;

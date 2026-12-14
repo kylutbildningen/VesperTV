@@ -99,6 +99,8 @@ dependencies:
   # WebCrypto; the key only ever travels inside the QR). Both pure Dart.
   # See lib/services/phone_pairing_service.dart.
   qr_flutter: ^4.1.0
+  # Vesper GM: enhetens token från hubben (lib/gm/gm_auth.dart).
+  flutter_secure_storage: ^11.2.0
   cryptography: ^2.9.0
   # Apple TV (flutter-tvos engine, dev-notes/apple-tv.md): the tvOS halves
   # of the plugins above. Each declares only a `tvos:` platform, so Android,

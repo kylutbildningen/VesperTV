@@ -5,15 +5,15 @@
 #   ./gm-build.sh 192.168.1.95:41927    bygge + adb install -r + start
 #   GM_ABI=arm64-v8a GM_TARGET=android-arm64 ./gm-build.sh    mobil (arm64)
 #
-# Nycklar ligger utanför repot och skrivs aldrig ut:
+# Signeringsnyckeln ligger utanför repot och skrivs aldrig ut:
 #   ~/moonfin-gm-keys/gm.keystore + password.txt   signering
-#   ~/.config/moonfin-gm/hub-remote-key            nyckeln i hubbens publika adress
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TV_ADDR="${1:-${TV_ADDR:-}}"
 GM_HUB_URL="${GM_HUB_URL:-http://192.168.1.194:8091}"
-GM_HUB_REMOTE="${GM_HUB_REMOTE:-https://epg.goldenmonkey.tv/app/$(cat ~/.config/moonfin-gm/hub-remote-key)}"
+# Publik adress utan nyckel: appen loggar in med enhetskod och får en egen token.
+GM_HUB_REMOTE="${GM_HUB_REMOTE:-https://epg.goldenmonkey.tv}"
 # TV-boxen är armeabi-v7a: bara den processortypen i APK:n, så blir den mindre.
 GM_ABI="${GM_ABI:-armeabi-v7a}"
 GM_TARGET="${GM_TARGET:-android-arm}"
