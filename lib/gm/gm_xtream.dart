@@ -106,6 +106,17 @@ class GmXtream {
     return Uri.parse('$origin${uri.path}').replace(queryParameters: q);
   }
 
+  static var _lastDenied = DateTime(0);
+
+  /// Hubben nekade en ström (utgånget eller spärrat konto, borttagen enhet):
+  /// fråga om läget direkt så att rätt skärm visas, högst var 20:e sekund.
+  static void _denied() {
+    final now = DateTime.now();
+    if (now.difference(_lastDenied) < const Duration(seconds: 20)) return;
+    _lastDenied = now;
+    unawaited(GmAuth.refresh());
+  }
+
   static Future<void> _handle(HttpRequest req) async {
     final out = req.response;
     try {
@@ -125,6 +136,7 @@ class GmXtream {
         if (v != null) call.headers.set(h, v);
       }
       final res = await call.close();
+      if (res.statusCode == 401 || res.statusCode == 403) _denied();
       out.statusCode = res.statusCode;
       out.bufferOutput = false;
       for (final h in const [
@@ -217,6 +229,8 @@ class GmXtream {
               xtreamPassword: c['local']));
           await manager.loadPlaylist(mine.id);
         }
+        if (!mine.enabled) await manager.setPlaylistEnabled(mine.id, true);
+        await _foreignOff(manager, all, mine.id);
         return;
       }
       _creds = c = {...c, 'playlist': _newId};
@@ -232,10 +246,23 @@ class GmXtream {
         createdAt: DateTime.now(),
       ));
       await manager.loadPlaylist(_newId);
+      await _foreignOff(manager, all, _newId);
     } catch (e) {
       debugPrint('GM: listan gick inte att lägga till (${e.runtimeType})');
     } finally {
       _busy = false;
+    }
+  }
+
+  /// Andra listor som pekar på hubben med en annan inloggning stängs av, så
+  /// att tv bara går på det inloggade kontot. De tas över (och sparas om utan
+  /// inloggning) när deras eget konto loggar in.
+  static Future<void> _foreignOff(
+      PlaylistManager manager, List<PlaylistProfile> all, String keep) async {
+    for (final p in all) {
+      if (p.id == keep || !p.enabled || p.mode != 'xtream') continue;
+      if (!GmHub.isHub(p.xtreamServer)) continue;
+      await manager.setPlaylistEnabled(p.id, false);
     }
   }
 

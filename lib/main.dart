@@ -377,6 +377,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
   bool _fullscreenResumePlanned({bool launch = false}) =>
       // media_kit: Apple TV only for now (box test 2026-11-28); computers
       // and iPhone keep the resume after the live lists until tried there.
+      // Vesper GM: nothing plays before the login gate.
+      !kGmBuild &&
       (Platform.isAndroid || (launch && isAppleTv)) &&
       !_preferences.launchWithProfiles &&
       _profileSelection == null &&
@@ -1932,7 +1934,10 @@ class _NoxIptvAppState extends State<NoxIptvApp>
       var didSync = false;
       // The sync runs behind the app (setting, or Back on its screen).
       var syncBehind = false;
-      if (!AppPreferences.musicOnly && _playlistManager.needsFullSync()) {
+      // Vesper GM: film och serier kommer från hubben, ingen fråga vid start.
+      if (!AppPreferences.musicOnly &&
+          !kGmBuild &&
+          _playlistManager.needsFullSync()) {
         // "Update automatically" on every due playlist: no question.
         var confirmed = _playlistManager.dueSyncIsAutomatic();
         if (!confirmed) {

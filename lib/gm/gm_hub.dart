@@ -176,6 +176,14 @@ class GmHub {
   /// Den adress som användes senast, utan sökväg (hubbens öppna bilder).
   static String get current => _origin;
 
+  /// Pekar adressen på hubben (hemma eller utifrån)? Används för att hitta
+  /// listor som lagts in för hand med en hubbinloggning.
+  static bool isHub(String? server) {
+    final h = Uri.tryParse(server ?? '')?.host ?? '';
+    if (h.isEmpty) return false;
+    return [_local, _remote].any((o) => o.isNotEmpty && Uri.parse(o).host == h);
+  }
+
   /// Senaste kanaltester (token -> status).
   Map<String, GmHealth> health = const {};
   GmSports? _sports;
