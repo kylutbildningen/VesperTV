@@ -15,9 +15,12 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../services/app_preferences.dart';
 import '../services/playback_service.dart';
+import '../services/playlist_manager.dart';
+import '../services/storage_service.dart';
 import 'gm_auth.dart';
 import 'gm_profiles.dart';
 import 'gm_ui.dart';
+import 'gm_xtream.dart';
 
 const _bg = BoxDecoration(
   gradient: RadialGradient(
@@ -70,6 +73,12 @@ class _GmGateState extends State<GmGate> with WidgetsBindingObserver {
     final was = _last;
     _last = now;
     if (!mounted) return;
+    final manager = context.read<PlaylistManager>();
+    if (now == GmAuthState.signedIn && was != GmAuthState.signedIn) {
+      unawaited(GmXtream.ensure(manager, context.read<StorageService>()));
+    } else if (now == GmAuthState.signedOut && was != GmAuthState.unknown) {
+      unawaited(GmXtream.remove(manager));
+    }
     if (was == GmAuthState.signedIn && now != GmAuthState.signedIn) {
       // Utloggad eller utgånget mitt i något: stäng allt som ligger ovanpå och
       // stoppa det som spelas.

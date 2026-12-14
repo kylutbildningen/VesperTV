@@ -43,6 +43,7 @@ import 'screens/remote_button_actions.dart';
 import 'screens/settings/add_playlist_screen.dart';
 import 'gm/gm_live_home.dart';
 import 'gm/gm_login_screen.dart';
+import 'gm/gm_xtream.dart';
 import 'screens/tv_home_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/archive_screen.dart';
@@ -1231,6 +1232,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
     try {
       _storage = StorageService();
       await _storage.init();
+      // Vesper GM: the hub playlist's login, before the playlists are read.
+      if (kGmBuild) await GmXtream.load();
       // A playlist's DNS (Settings > Playlist Manager > DNS, PlaylistDns):
       // its loads, guides and streams; every other connection unchanged.
       // Android, Apple TV and iPhone (mpv / AetherEngine through
