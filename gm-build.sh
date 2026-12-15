@@ -65,17 +65,19 @@ ls -lh "$APK" | awk '{print "APK: " $NF " (" $5 ")"}'
 if [ -n "$TV_ADDR" ]; then
   ADB="${GM_ADB:-$HOME/moonfin-gm/gm-adb.sh}"
   "$ADB" connect "$TV_ADDR"
-  # Installera bara när boxen är ledig: Vesper GM framme utan uppspelning, eller hemskärmen.
-  # Används den till något annat: vänta och försök igen var tionde minut (GM_WAIT_MIN ändrar det).
+  # Installera bara när boxen är ledig, alltså när ingen app spelar (media_session i state 3), har
+  # ljudfokus eller har ett ljudspår igång. Det sista behövs: Vesper GM anmäler varken session eller
+  # fokus. Vilken app som ligger framme spelar ingen roll. Svarar inte boxen räknas den som upptagen. Annars: vänta och försök igen var tionde minut (GM_WAIT_MIN ändrar det).
   box_free() {
-    local focus playing
-    focus=$("$ADB" -s "$TV_ADDR" shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus || true)
-    playing=$("$ADB" -s "$TV_ADDR" shell dumpsys audio 2>/dev/null | grep -cE "AudioTrack.*state:(started|paused)" || true)
-    case "$focus" in
-      *"$APP_ID"/*) [ "${playing:-0}" = "0" ] ;;
-      *launcher*|*Launcher*) return 0 ;;
-      *) return 1 ;;
-    esac
+    local sessions audio
+    sessions=$("$ADB" -s "$TV_ADDR" shell dumpsys media_session 2>/dev/null) || return 1
+    audio=$("$ADB" -s "$TV_ADDR" shell dumpsys audio 2>/dev/null) || return 1
+    [[ "$sessions" == *"MEDIA SESSION SERVICE"* && "$audio" == *"Audio Focus stack entries"* ]] || return 1
+    grep -qE 'state=(PLAYING\(3\)|3,)' <<<"$sessions" && return 1
+    grep -qE 'AudioTrack.*state:started' <<<"$audio" && return 1
+    # Posterna i ljudfokusstacken ligger mellan de här två raderna
+    audio="${audio#*Audio Focus stack entries}"
+    [[ "${audio%%No external focus policy*}" != *"pack:"* ]]
   }
   until box_free; do
     echo "Boxen används ($(date +%H:%M)): väntar ${GM_WAIT_MIN:-10} min innan nästa försök."
