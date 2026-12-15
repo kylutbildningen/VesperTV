@@ -65,19 +65,35 @@ ls -lh "$APK" | awk '{print "APK: " $NF " (" $5 ")"}'
 if [ -n "$TV_ADDR" ]; then
   ADB="${GM_ADB:-$HOME/moonfin-gm/gm-adb.sh}"
   "$ADB" connect "$TV_ADDR"
-  # Installera bara när boxen är ledig, alltså när ingen app spelar (media_session i state 3), har
-  # ljudfokus eller har ett ljudspår igång. Det sista behövs: Vesper GM anmäler varken session eller
-  # fokus. Vilken app som ligger framme spelar ingen roll. Svarar inte boxen räknas den som upptagen. Annars: vänta och försök igen var tionde minut (GM_WAIT_MIN ändrar det).
+  # Installera bara när boxen är ledig. Upptagen är den när
+  #  1. en app spelar enligt media_session (state 3),
+  #  2. någon har ljudfokus,
+  #  3. ett ljudspår är igång (Vesper GM anmäler varken session eller fokus), eller
+  #  4. spelarskärmen i Vesper GM eller Moonfin GM ligger framme, även pausad. Apparna har bara en
+  #     aktivitet, så den känns igen på annat: Vesper håller skärmen tänd (KEEP_SCREEN_ON) bara i
+  #     spelaren. Moonfin gör det i menyn också, men har en extra videoyta när spelaren är uppe.
+  # Svarar inte boxen räknas den som upptagen. Annars: vänta och försök igen var tionde minut
+  # (GM_WAIT_MIN ändrar det). Samma kontroll finns i Vesper GM:s och Moonfin GM:s gm-build.sh.
   box_free() {
-    local sessions audio
+    local sessions audio windows focus surfaces
     sessions=$("$ADB" -s "$TV_ADDR" shell dumpsys media_session 2>/dev/null) || return 1
     audio=$("$ADB" -s "$TV_ADDR" shell dumpsys audio 2>/dev/null) || return 1
-    [[ "$sessions" == *"MEDIA SESSION SERVICE"* && "$audio" == *"Audio Focus stack entries"* ]] || return 1
+    windows=$("$ADB" -s "$TV_ADDR" shell dumpsys window 2>/dev/null) || return 1
+    surfaces=$("$ADB" -s "$TV_ADDR" shell dumpsys SurfaceFlinger --list 2>/dev/null) || return 1
+    [[ "$sessions" == *"MEDIA SESSION SERVICE"* && "$audio" == *"Audio Focus stack entries"* \
+       && "$windows" == *"mCurrentFocus="* && -n "$surfaces" ]] || return 1
     grep -qE 'state=(PLAYING\(3\)|3,)' <<<"$sessions" && return 1
     grep -qE 'AudioTrack.*state:started' <<<"$audio" && return 1
     # Posterna i ljudfokusstacken ligger mellan de här två raderna
     audio="${audio#*Audio Focus stack entries}"
-    [[ "${audio%%No external focus policy*}" != *"pack:"* ]]
+    [[ "${audio%%No external focus policy*}" != *"pack:"* ]] || return 1
+    focus=$(grep 'mCurrentFocus=' <<<"$windows" || true)
+    case "$focus" in
+      *com.nox.nox_iptv.gm/*)
+        ! awk '/Window #[0-9]+ Window/ {app = /com\.nox\.nox_iptv\.gm\//} app && /fl=.*KEEP_SCREEN_ON/ {hit = 1} END {exit !hit}' <<<"$windows" ;;
+      *org.moonfin.androidtv.gm/*)
+        [ "$(grep -cE 'SurfaceView\[org\.moonfin\.androidtv\.gm/.*\(BLAST\)' <<<"$surfaces" || true)" -le 1 ] ;;
+    esac
   }
   until box_free; do
     echo "Boxen används ($(date +%H:%M)): väntar ${GM_WAIT_MIN:-10} min innan nästa försök."
