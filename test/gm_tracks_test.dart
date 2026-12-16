@@ -77,11 +77,11 @@ void main() {
         gmPlayingBadges(stats, sdr,
             audioLang: 'eng', sub: 'Svenska', service: 'Netflix'),
         [
-          '4K', 'DV → SDR', 'HEVC', 'Atmos → 5.1 E-AC3', 'Ljud: Engelska', //
+          '4K', 'DV → SDR', 'HEVC', 'Atmos → 5.1', 'E-AC3', 'Ljud: Engelska', //
           'Text: Svenska', 'Netflix'
         ]);
     expect(gmPlayingBadges(stats, hdr)[1], 'DV → HDR10');
-    expect(gmPlayingBadges({...stats, 'outPcm': false}, hdr)[3], 'Atmos E-AC3');
+    expect(gmPlayingBadges({...stats, 'outPcm': false}, hdr)[3], 'Atmos');
     expect(gmPlayingBadges(stats, const GmVodCaps({'displayWidth': 1920}))[0],
         '4K → 1080p');
   });
@@ -94,9 +94,9 @@ void main() {
       'outChannels': 6,
     };
     const caps = GmVodCaps({'hdmiPcm': 2, 'hdmiAtmos': false});
-    expect(gmPlayingBadges(stats, caps), ['Atmos → Stereo E-AC3']);
+    expect(gmPlayingBadges(stats, caps), ['Atmos → stereo', 'E-AC3']);
     expect(gmPlayingBadges({...stats, 'outPcm': false}, caps),
-        ['Atmos → 5.1 E-AC3']);
+        ['Atmos → 5.1', 'E-AC3']);
   });
 
   group('förvald version', () {
@@ -182,15 +182,31 @@ void main() {
       '1080p', 'SDR', 'H.264', '5.1 AAC', 'Ljud: Engelska +1', //
       'Text: Svenska +1', '4,2 Mbit/s', '4,6 GB'
     ]);
+    expect(gmVersionBadges(v, const GmVodCaps({'hdmiPcm': 2}))[3],
+        '5.1 → stereo AAC');
     expect(gmVersionBadges({'quality': 'HD'}, const GmVodCaps({})), isEmpty);
   });
 
-  test('Info säger hur ljudet lämnar boxen', () {
+  test('ljudet som går ut, och vart', () {
     const caps = GmVodCaps({'hdmiPcm': 2});
+    const film = {'audioChannels': 6, 'outPcm': true, 'outChannels': 6};
     expect(gmSoundOut({}, caps), '');
-    expect(gmSoundOut({'outPcm': false, 'outChannels': 6}, caps),
-        'Skickas orört till tv:n');
-    expect(gmSoundOut({'outPcm': true, 'outChannels': 6}, caps),
-        'Avkodas i boxen · Stereo');
+    expect(gmSoundOut({...film, 'route': 'Bluetooth'}, const GmVodCaps({})),
+        '5.1 → stereo, Bluetooth');
+    expect(gmSoundOut({...film, 'route': 'HDMI'}, caps), '5.1 → stereo, HDMI');
+    expect(gmSoundOut({...film, 'outPcm': false, 'route': 'HDMI'}, caps),
+        '5.1, HDMI');
+    expect(
+        gmSoundOut(
+            {'audioChannels': 2, 'outPcm': true, 'route': 'Bluetooth'}, caps),
+        'Stereo, Bluetooth');
+  });
+
+  test('Bluetooth: Dolby räknas aldrig som orört', () {
+    const caps = GmVodCaps({
+      'hdmiPcm': 8, 'hdmiEac3': true, 'passthrough': true, //
+      'route': 'Bluetooth'
+    });
+    expect(caps.sound('eac3', 6, true), (channels: 2, atmos: false));
   });
 }

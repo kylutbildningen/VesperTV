@@ -3,6 +3,7 @@ package com.nox.nox_iptv
 
 import android.app.Activity
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -19,11 +20,38 @@ import io.flutter.plugin.common.MethodChannel
  */
 class GmCodecs(private val activity: Activity) {
     fun handle(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "route") {
+            return result.success(runCatching { route() }.getOrDefault(""))
+        }
         if (call.method != "caps") return result.notImplemented()
         try {
             result.success(caps())
         } catch (e: Exception) {
             result.success(emptyMap<String, Any>())
+        }
+    }
+
+    /** Vart filmljud går just nu ("Bluetooth", "HDMI"); "" = okänt. Kan ändras mitt i en film. */
+    private fun route(): String {
+        val am = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val types = if (Build.VERSION.SDK_INT >= 33) {
+            am.getAudioDevicesForAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()
+            ).map { it.type }
+        } else {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
+        }
+        return when {
+            types.any {
+                it == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it == AudioDeviceInfo.TYPE_BLE_SPEAKER || it == AudioDeviceInfo.TYPE_HEARING_AID
+            } -> "Bluetooth"
+            types.any {
+                it == AudioDeviceInfo.TYPE_HDMI || it == AudioDeviceInfo.TYPE_HDMI_ARC ||
+                    it == AudioDeviceInfo.TYPE_HDMI_EARC
+            } -> "HDMI"
+            else -> ""
         }
     }
 

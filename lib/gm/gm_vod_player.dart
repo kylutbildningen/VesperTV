@@ -195,11 +195,12 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final c = _c;
     if (c == null || !_ready) return;
     try {
+      final route = await GmVod.route();
       final m = await _statsChannel.invokeMapMethod<Object?, Object?>(
           'getStats', {'playerId': SubtitleTracks.playerIdOf(c)});
       if (m == null || !mounted || !identical(c, _c)) return;
       _rate = _meter.add(m) ?? _rate;
-      setState(() => _stats = m);
+      setState(() => _stats = {...m, 'route': route});
     } catch (_) {}
   }
 
@@ -717,7 +718,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       ...gmInfoRows(_stats, _rate, _caps),
       if (audio != null)
         (
-          'Ljud',
+          'Ljudspår',
           [
             gmLangName(audio.language),
             gmAudioCodec(audio.codec),
@@ -811,7 +812,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final label = t.label ?? '';
     return [
       gmLangName(t.language),
-      if (ch.isNotEmpty) ch,
+      // Spårets kanaler, inte det som går ut: bara i listan.
+      if (long && ch.isNotEmpty) ch,
       if (long && label.isNotEmpty && label.length < 40) label,
     ].join(' · ');
   }

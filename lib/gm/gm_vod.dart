@@ -214,10 +214,12 @@ class GmVodCaps {
   bool get known => j.isNotEmpty;
 
   /// Flest kanaler i okomprimerat ljud (så går avkodat ljud ut); 0 = okänt.
-  int get pcmChannels => (j['hdmiPcm'] as num?)?.toInt() ?? 0;
+  int get pcmChannels => bluetooth ? 2 : (j['hdmiPcm'] as num?)?.toInt() ?? 0;
 
   /// Dolby skickas orört till tv:n: kräver Vespers inställning för det.
-  bool get passthrough => j['passthrough'] == true;
+  /// Till Bluetooth går bara avkodad stereo.
+  bool get passthrough => j['passthrough'] == true && !bluetooth;
+  bool get bluetooth => j['route'] == 'Bluetooth';
 
   /// Kanalerna som når tv:n eller soundbaren för ett ljudspår, och om Atmos
   /// finns kvar. Allt som inte skickas orört avkodas i boxen.
@@ -246,7 +248,7 @@ class GmVodCaps {
           'skärm ${j['displayWidth']}×${j['displayHeight']}, '
           'HDMI-ljud PCM $pcmChannels kan., AC3 ${j['hdmiAc3'] == true}, '
           'E-AC3 ${j['hdmiEac3'] == true}, Atmos ${j['hdmiAtmos'] == true}, '
-          'skickas orört $passthrough';
+          'skickas orört $passthrough, ljudet går till ${j['route'] ?? '?'}';
 
   /// Kan boxen spela versionen? [v] är hubbens version (quality, video).
   bool plays(Map<String, dynamic> v) {
@@ -418,6 +420,15 @@ class GmVod {
     }
   }
 
+  /// Vart ljudet går just nu: 'Bluetooth', 'HDMI' eller '' (okänt).
+  static Future<String> route() async {
+    try {
+      return await _channel.invokeMethod<String>('route') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// [fresh]: läs om, för ljudutgången och inställningen kan ha ändrats.
   static Future<GmVodCaps> caps({bool fresh = false}) async {
     final c = _caps;
@@ -428,6 +439,7 @@ class GmVod {
       final prefs = await SharedPreferences.getInstance();
       j = {
         ...j,
+        'route': await route(),
         'passthrough': prefs.getBool(AppConstants.keyAudioPassthrough) ?? false,
       };
     } catch (_) {}

@@ -357,22 +357,6 @@ List<String> gmPlayingBadges(Map<Object?, Object?> stats, GmVodCaps caps,
       ? '$file → $shown'
       : file;
   final codec = audioCodec ?? s('audioCodecs');
-  final atmos =
-      DataPoolCard.isAtmos(codec) || DataPoolCard.isAtmos(s('audioMime'));
-  final ch = gmChannels(n('audioChannels'));
-  final pcm = stats['outPcm'] != false;
-  // Avkodat ljud mixas ner till det HDMI-utgången tar emot.
-  final most = pcm ? caps.pcmChannels : 0;
-  final played = n('outChannels') > 0 ? n('outChannels') : n('audioChannels');
-  final out = most > 0 && played > most ? most : played;
-  // Atmos finns bara kvar när ljudet skickas orört till en förstärkare.
-  final sound = atmos
-      ? (pcm || caps.j['hdmiAtmos'] == false
-          ? 'Atmos → ${gmChannels(out)}'
-          : 'Atmos')
-      : out > 0 && pcm && out < n('audioChannels')
-          ? '$ch → ${gmChannels(out)}'
-          : ch;
   final name = gmAudioCodec(codec.isNotEmpty && gmAudioCodec(codec) != 'MP2'
       ? codec
       : s('audioMime'));
@@ -380,21 +364,54 @@ List<String> gmPlayingBadges(Map<Object?, Object?> stats, GmVodCaps caps,
     res,
     if (file.isNotEmpty) gmHdr(s('hdr'), caps, dvBase: s('dvBase')),
     gmVideoCodec(s('mime')),
-    [sound, name].where((x) => x.isNotEmpty).join(' '),
+    gmSoundOut(stats, caps, audioCodec: audioCodec),
+    name,
     if (gmLangCode(audioLang).isNotEmpty) 'Ljud: ${gmLangName(audioLang)}',
     if (sub != null) 'Text: $sub',
     service,
   ].where((x) => x.isNotEmpty).toList();
 }
 
-/// Hur ljudet lämnar boxen: orört Dolby eller avkodat. Tomt = inte startat.
-String gmSoundOut(Map<Object?, Object?> stats, GmVodCaps caps) {
-  if (stats['outPcm'] == null) return '';
-  if (stats['outPcm'] == false) return 'Skickas orört till tv:n';
-  final ch = (stats['outChannels'] as num?)?.toInt() ?? 0;
-  final most = caps.pcmChannels;
-  final out = gmChannels(most > 0 && ch > most ? most : ch);
-  return ['Avkodas i boxen', out].where((x) => x.isNotEmpty).join(' · ');
+/// Ljudet i filen och vad som faktiskt går ut, och vart:
+/// "5.1 → stereo, Bluetooth". [stats] 'route' = [GmVod.route].
+String gmSoundOut(Map<Object?, Object?> stats, GmVodCaps caps,
+    {String? audioCodec}) {
+  int n(String k) => (stats[k] as num?)?.toInt() ?? 0;
+  final atmos =
+      DataPoolCard.isAtmos(audioCodec ?? stats['audioCodecs'] as String?) ||
+          DataPoolCard.isAtmos(stats['audioMime'] as String?);
+  final route = stats['route'] as String? ?? '';
+  final bt = route == 'Bluetooth';
+  final raw = stats['outPcm'] == false && !bt;
+  final file = n('audioChannels');
+  final played = n('outChannels') > 0 ? n('outChannels') : file;
+  // Avkodat ljud mixas ner: Bluetooth tar stereo, HDMI det skärmen anger.
+  final most = raw
+      ? 0
+      : bt
+          ? 2
+          : caps.pcmChannels;
+  final out = most > 0 && played > most ? most : played;
+  final from = atmos ? 'Atmos' : gmChannels(file);
+  // Atmos finns bara kvar när ljudet skickas orört till en förstärkare.
+  final kept = atmos ? raw && caps.j['hdmiAtmos'] != false : out >= file;
+  final to = gmChannels(out).toLowerCase();
+  final sound = kept || to.isEmpty ? from : '$from → $to';
+  return [sound, if (sound.isNotEmpty) route]
+      .where((x) => x.isNotEmpty)
+      .join(', ');
+}
+
+/// "5.1" eller "5.1 → stereo", för en fil som inte startats.
+String _versionSound(Map<Object?, Object?> audio, GmVodCaps caps) {
+  final ch = (audio['channels'] as num?)?.toInt() ?? 0;
+  final atmos = audio['atmos'] == true;
+  final from = atmos ? 'Atmos' : gmChannels(ch);
+  if (caps.pcmChannels == 0 || ch == 0) return from;
+  final out = caps.sound('${audio['codec']}', ch, atmos);
+  return (atmos ? out.atmos : out.channels >= ch)
+      ? from
+      : '$from → ${gmChannels(out.channels).toLowerCase()}';
 }
 
 /// Märkena för en version innan den startas, ur filhuvudet som hubben läst.
@@ -425,8 +442,7 @@ List<String> gmVersionBadges(Map<String, dynamic> v, GmVodCaps caps) {
     gmHdr('${video['hdr'] ?? ''}', caps, dvBase: 'hdr10'),
     gmVideoCodec('${video['codec']}'),
     if (audio is Map)
-      '${audio['atmos'] == true ? 'Atmos' : gmChannels(n(audio['channels']))} '
-              '${gmAudioCodec('${audio['codec']}')}'
+      '${_versionSound(audio, caps)} ${gmAudioCodec('${audio['codec']}')}'
           .trim(),
     if (al.isNotEmpty) 'Ljud: ${list(al)}',
     subs.isEmpty

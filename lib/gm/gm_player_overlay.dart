@@ -172,11 +172,12 @@ class _GmPlayerViewState extends State<GmPlayerView> {
       _rate = null;
     }
     try {
+      final route = await GmVod.route();
       final m = await _statsChannel.invokeMapMethod<Object?, Object?>(
           'getStats', {'playerId': SubtitleTracks.playerIdOf(c)});
       if (m == null || !mounted || of != _statsOf) return;
       _rate = _meter.add(m) ?? _rate;
-      setState(() => _stats = m);
+      setState(() => _stats = {...m, 'route': route});
       // Efter 2 s (då har förra kanalen släppt) och sedan var femte.
       if (!_inCatchup && _hubTries++ % 5 == 2) {
         final h = await GmVod.liveInfo();
