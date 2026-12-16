@@ -402,6 +402,14 @@ String gmSoundOut(Map<Object?, Object?> stats, GmVodCaps caps,
       .join(', ');
 }
 
+/// Tv-bannerns enda märke: "FHD · Stereo · BT".
+String gmShortBadge(
+        String quality, Map<Object?, Object?> stats, GmVodCaps caps) =>
+    [
+      quality,
+      ...gmSoundOut(stats, caps).replaceAll('Bluetooth', 'BT').split(', ')
+    ].where((x) => x.isNotEmpty).join(' · ');
+
 /// "5.1" eller "5.1 → stereo", för en fil som inte startats.
 String _versionSound(Map<Object?, Object?> audio, GmVodCaps caps) {
   final ch = (audio['channels'] as num?)?.toInt() ?? 0;

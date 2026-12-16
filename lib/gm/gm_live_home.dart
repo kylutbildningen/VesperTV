@@ -25,8 +25,11 @@ import '../models/epg_program.dart';
 import '../screens/settings/settings_menu_screen.dart';
 import '../services/app_exit.dart';
 import '../services/epg_service.dart';
+import '../services/guide_key.dart';
 import '../services/playback_service.dart';
 import '../services/playlist_manager.dart';
+import '../services/vesper_ai/vesper_tools.dart' show VesperToolError;
+import 'gm_ai.dart';
 import 'gm_data.dart';
 import 'gm_guide_screen.dart';
 import 'gm_kids_screen.dart';
@@ -49,7 +52,8 @@ class GmLiveHome extends StatefulWidget {
   State<GmLiveHome> createState() => _GmLiveHomeState();
 }
 
-class _GmLiveHomeState extends State<GmLiveHome> {
+class _GmLiveHomeState extends State<GmLiveHome>
+    implements GmHome, GuideTarget {
   final _focus = FocusNode(debugLabel: 'gm-home');
   final _chanWin = GmRowWindow(_chanPitch, 6);
   final _popWin = GmRowWindow(_popPitch, 4);
@@ -85,6 +89,8 @@ class _GmLiveHomeState extends State<GmLiveHome> {
   @override
   void initState() {
     super.initState();
+    GmHome.current = this;
+    GuideKey.register(this);
     _manager = context.read<PlaylistManager>();
     _epg = context.read<EpgService>();
     _manager.addListener(_changed);
@@ -110,9 +116,10 @@ class _GmLiveHomeState extends State<GmLiveHome> {
   }
 
   Future<void> _pickProfile() async {
+    final jump = _jumps;
     await Navigator.of(context)
         .push(MaterialPageRoute<bool>(builder: (_) => const GmProfileScreen()));
-    if (!mounted) return;
+    if (!mounted || jump != _jumps) return;
     _focus.requestFocus();
     _zone = _Zone.rail;
     _railIndex = gmRailIndexOf('sverige');
@@ -150,6 +157,8 @@ class _GmLiveHomeState extends State<GmLiveHome> {
 
   @override
   void dispose() {
+    if (GmHome.current == this) GmHome.current = null;
+    GuideKey.unregister(this);
     _manager.removeListener(_changed);
     _epg.removeListener(_changed);
     _epg.guideRowsLoaded.removeListener(_changed);
@@ -366,12 +375,84 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     }
   }
 
-  void _push(Widget page) {
+  // ---------- Öppnat utifrån (AI-verktygen, fjärrens knappar) ----------
+
+  /// Räknas upp när allt ovanför stängs utifrån: sidorna som då försvinner
+  /// öppnar inget nytt härifrån.
+  var _jumps = 0;
+
+  @override
+  BuildContext get homeContext => context;
+
+  @override
+  void showHome() {
+    if (GmProfiles.active == null && GmProfiles.all.isNotEmpty) {
+      throw VesperToolError('Nobody has picked a profile on the TV yet.');
+    }
+    _jumps++;
+    _push(
+        GmProfiles.kids ? const GmKidsScreen() : const GmVodScreen(home: true),
+        clear: true);
+  }
+
+  @override
+  void showPage(Widget page) => _push(page);
+
+  @override
+  ModalRoute<dynamic>? get guideRoute => ModalRoute.of(context);
+
+  @override
+  void openGuide() => openSection('guide');
+
+  @override
+  void showPlayingGroup() {}
+
+  @override
+  void guideLayoutBehindPlayer() {}
+
+  /// Vespers sektioner på GM:s sidor ([GuideKey.openSection] har stängt allt
+  /// ovanför).
+  @override
+  bool openSection(String section, {String? query}) {
+    if (GmProfiles.active == null && GmProfiles.all.isNotEmpty) return false;
+    _jumps++;
+    if (GmProfiles.kids) {
+      _openRail(gmRailIndexOf('barn'));
+      return section == 'home';
+    }
+    final id = switch (section) {
+      'tv' => 'sverige',
+      'guide' => 'tabla',
+      'movies' || 'hub' => 'film',
+      'series' => 'serier',
+      'home' => 'hem',
+      'sports' => 'sport',
+      'settings' => 'installningar',
+      _ => null,
+    };
+    if (section == 'search') {
+      _push(GmSearchScreen(query: query ?? ''));
+    } else if (id != null) {
+      _openRail(gmRailIndexOf(id));
+    } else {
+      _openRail(gmRailIndexOf('hem'));
+      return false;
+    }
+    return true;
+  }
+
+  /// [clear]: stäng allt ovanför samtidigt.
+  void _push(Widget page, {bool clear = false}) {
+    final jump = _jumps;
+    final nav = Navigator.of(context);
+    final route = MaterialPageRoute<Object?>(builder: (_) => page);
+    final here = ModalRoute.of(context);
     // En GM-sida kan lämnas med ett menyval: då öppnas det valet härifrån.
-    Navigator.of(context)
-        .push(MaterialPageRoute<Object?>(builder: (_) => page))
+    (clear
+            ? nav.pushAndRemoveUntil(route, (r) => r == here || r.isFirst)
+            : nav.push(route))
         .then((picked) {
-      if (!mounted) return;
+      if (!mounted || jump != _jumps) return;
       _focus.requestFocus();
       _recompute();
       if (picked is String) {
@@ -391,8 +472,9 @@ class _GmLiveHomeState extends State<GmLiveHome> {
     if (_opening) return;
     _opening = true;
     try {
+      final jump = _jumps;
       await gmPlayLive(context, channel, list);
-      if (!mounted) return;
+      if (!mounted || jump != _jumps) return;
       _focus.requestFocus();
       _recompute();
     } finally {

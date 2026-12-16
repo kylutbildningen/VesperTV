@@ -7,6 +7,7 @@
 // genom Vespers egen spelare med en tillfällig kanal (ingen historik där):
 // position och sett-status sparas i hubben, så att man kan fortsätta på en
 // annan enhet.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -27,6 +28,10 @@ import 'gm_tracks.dart';
 class GmVodCard {
   GmVodCard(this.j);
   final Map<String, dynamic> j;
+
+  /// Nyckeln när AI-verktygen ger titeln en ref (VesperToolbox.refFor).
+  @override
+  String toString() => 'gm:${isSeries ? 'series' : 'movie'}:$id';
 
   int get id => (j['id'] as num).toInt();
   bool get isSeries => j['kind'] == 'series';
@@ -460,6 +465,10 @@ class GmVod {
   // ---------- Uppspelning ----------
   static const playlistId = 'gmvod';
   static GmVodPlay? session;
+  static var _plays = 0;
+
+  /// Ändras när spelaren stängts: Hem, Filmer och Serier läser om läget.
+  static final closed = ValueNotifier(0);
 
   static bool isVod(Channel c) => c.playlistId == playlistId;
 
@@ -498,15 +507,21 @@ class GmVod {
   }
 
   /// Startar [p] i Vespers spelare (GM-överlägget för VOD tar över där).
-  static Future<void> play(BuildContext context, GmVodPlay p) async {
+  static Future<void> play(BuildContext context, GmVodPlay p,
+      {VoidCallback? onOpen}) async {
     final playback = context.read<PlaybackService>();
     final nav = Navigator.of(context);
     final channel = await _channelFor(p);
+    final mine = ++_plays;
     session = p;
     await playback.play(channel);
+    onOpen?.call();
     await nav.push(
         PlayerPageRoute<void>(builder: (_) => PlayerScreen(channel: channel)));
-    session = null;
+    // Något nyare kan redan ha startats (AI-verktyget).
+    if (mine == _plays) session = null;
+    // Läget sparas när sidan försvinner, strax efter att den stängts.
+    Timer(const Duration(milliseconds: 1500), () => closed.value++);
   }
 
   /// Byter till [p] i den öppna spelaren (nästa avsnitt).
@@ -515,4 +530,82 @@ class GmVod {
     session = p;
     await playback.play(channel);
   }
+}
+
+// ---------- Det som knapparna på titelns sida startar ----------
+
+/// "4K · Netflix"
+String gmVersionName(Map<String, dynamic> v) {
+  final q = v['quality'] as String? ?? '';
+  return '${q == '4K DV' ? '4K Dolby Vision' : q} · ${v['service_name'] ?? ''}';
+}
+
+/// Har filmen ett läge att fortsätta från?
+bool gmCanResume(Map<String, dynamic>? position) =>
+    position != null &&
+    position['watched'] != true &&
+    ((position['pos'] as num?) ?? 0) > 30;
+
+/// Filmen i versionen [v], från läget man var på. [d] är hubbens /vod/title.
+GmVodPlay gmMoviePlay(
+    GmVodCard card, Map<String, dynamic>? d, Map<String, dynamic> v,
+    {bool restart = false}) {
+  final position = d?['position'] as Map<String, dynamic>?;
+  final pos = gmCanResume(position) && !restart ? (position!['pos'] as num) : 0;
+  return GmVodPlay(
+    titleId: card.id,
+    series: false,
+    id: '${v['id']}',
+    ext: '${v['ext']}',
+    title: d?['title'] as String? ?? card.title,
+    subtitle: gmVersionName(v),
+    poster: card.poster,
+    start: Duration(milliseconds: (pos * 1000).round()),
+    duration: Duration(seconds: ((d?['duration'] as num?) ?? 0).round()),
+    service: '${v['service_name'] ?? ''}',
+    version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
+  );
+}
+
+/// Seriens alla avsnitt i ordning.
+List<Map<String, dynamic>> gmEpisodes(Map<String, dynamic>? d) => [
+      for (final s in d?['seasons'] as List? ?? const [])
+        for (final e in (s as Map)['episodes'] as List? ?? const [])
+          e as Map<String, dynamic>
+    ];
+
+/// Första avsnittet i [all] med resten som kö. Ett påbörjat avsnitt
+/// fortsätter där man var ([from] går före), ett sett börjar om.
+GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
+    List<Map<String, dynamic>> all, GmVodCaps caps,
+    {num? from}) {
+  GmVodPlay one(Map<String, dynamic> e,
+      {num at = 0, List<GmVodPlay> next = const []}) {
+    final v = GmVod.best([
+          for (final x in e['versions'] as List? ?? const [])
+            x as Map<String, dynamic>
+        ], caps) ??
+        e;
+    return GmVodPlay(
+      titleId: card.id,
+      series: true,
+      id: '${v['id']}',
+      ext: '${v['ext']}',
+      title: d?['title'] as String? ?? card.title,
+      subtitle: 'S${e['season']} A${e['episode']} · ${e['title']}',
+      poster: card.poster,
+      start: Duration(milliseconds: (at * 1000).round()),
+      season: (e['season'] as num?)?.toInt(),
+      episode: (e['episode'] as num?)?.toInt(),
+      duration: Duration(seconds: ((e['duration'] as num?) ?? 0).round()),
+      service: '${v['service_name'] ?? ''}',
+      version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
+      next: next,
+    );
+  }
+
+  final e = all.first;
+  return one(e,
+      at: from ?? (e['watched'] == true ? 0 : (e['pos'] as num?) ?? 0),
+      next: [for (final n in all.skip(1)) one(n)]);
 }

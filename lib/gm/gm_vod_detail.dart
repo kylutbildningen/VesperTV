@@ -139,7 +139,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
             GmVod.best(v, _caps);
         for (final r in gmRankVersions(v, _caps, GmProfiles.lang)) {
           debugPrint('GM VOD: förval ${widget.card.id}: '
-              '${_versionName(r.version)} · ${r.why}');
+              '${gmVersionName(r.version)} · ${r.why}');
         }
         _verIndex = _verIndex.clamp(0, v.length - 1);
       });
@@ -186,13 +186,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
       _d?['position'] as Map<String, dynamic>?;
   Map<String, dynamic>? get _resume => _d?['resume'] as Map<String, dynamic>?;
 
-  bool get _canResume {
-    final p = _position;
-    return !_series &&
-        p != null &&
-        p['watched'] != true &&
-        ((p['pos'] as num?) ?? 0) > 30;
-  }
+  bool get _canResume => !_series && gmCanResume(_position);
 
   String get _listLabel => _inList == true ? 'I Min lista' : 'Min lista';
 
@@ -217,7 +211,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
           : 'Spela',
       if (_canResume) 'Börja om',
       _listLabel,
-      if (_versions.length > 1) 'Version: ${v == null ? '' : _versionName(v)}',
+      if (_versions.length > 1) 'Version: ${v == null ? '' : gmVersionName(v)}',
     ];
   }
 
@@ -237,9 +231,6 @@ class _GmVodDetailState extends State<GmVodDetail> {
       }
     });
   }
-
-  String _versionName(Map<String, dynamic> v) =>
-      '${gmVodQuality(v['quality'] as String? ?? '')} · ${v['service_name'] ?? ''}';
 
   void _showEp() {
     if (_ep < _epFirst) _epFirst = _ep;
@@ -362,40 +353,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   void _playMovie({required bool restart}) {
     final v = _version;
-    if (v == null) return;
-    final pos = _canResume && !restart ? (_position!['pos'] as num) : 0;
-    _run(GmVodPlay(
-      titleId: widget.card.id,
-      series: false,
-      id: '${v['id']}',
-      ext: '${v['ext']}',
-      title: _d?['title'] as String? ?? widget.card.title,
-      subtitle: _versionName(v),
-      poster: widget.card.poster,
-      start: Duration(milliseconds: (pos * 1000).round()),
-      duration: Duration(seconds: ((_d?['duration'] as num?) ?? 0).round()),
-      service: '${v['service_name'] ?? ''}',
-      version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
-    ));
-  }
-
-  GmVodPlay _episodePlay(Map<String, dynamic> e, {num from = 0}) {
-    final v = GmVod.best(_list(e['versions']), _caps) ?? e;
-    return GmVodPlay(
-      titleId: widget.card.id,
-      series: true,
-      id: '${v['id']}',
-      ext: '${v['ext']}',
-      title: _d?['title'] as String? ?? widget.card.title,
-      subtitle: 'S${e['season']} A${e['episode']} · ${e['title']}',
-      poster: widget.card.poster,
-      start: Duration(milliseconds: (from * 1000).round()),
-      season: (e['season'] as num?)?.toInt(),
-      episode: (e['episode'] as num?)?.toInt(),
-      duration: Duration(seconds: ((e['duration'] as num?) ?? 0).round()),
-      service: '${v['service_name'] ?? ''}',
-      version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
-    );
+    if (v != null) _run(gmMoviePlay(widget.card, _d, v, restart: restart));
   }
 
   void _playEpisode(int season, int index, {num? from}) {
@@ -404,26 +362,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
         ..._list(_seasons[s]['episodes']).skip(s == season ? index : 0)
     ];
     if (all.isEmpty) return;
-    final e = all.first;
-    // Ett påbörjat avsnitt fortsätter där man var; ett sett börjar om.
-    final start = from ?? (e['watched'] == true ? 0 : (e['pos'] as num?) ?? 0);
-    final first = _episodePlay(e, from: start);
-    _run(GmVodPlay(
-      titleId: first.titleId,
-      series: true,
-      id: first.id,
-      ext: first.ext,
-      title: first.title,
-      subtitle: first.subtitle,
-      poster: first.poster,
-      start: first.start,
-      season: first.season,
-      episode: first.episode,
-      duration: first.duration,
-      service: first.service,
-      version: first.version,
-      next: [for (final n in all.skip(1)) _episodePlay(n)],
-    ));
+    _run(gmEpisodePlay(widget.card, _d, all, _caps, from: from));
   }
 
   Future<void> _openSimilar() async {
@@ -880,7 +819,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
         SizedBox(
           width: 330,
           child: Text(
-              '${v['id'] == _version?['id'] ? '✓ ' : ''}${_versionName(v)}',
+              '${v['id'] == _version?['id'] ? '✓ ' : ''}${gmVersionName(v)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: gmStyle(23,

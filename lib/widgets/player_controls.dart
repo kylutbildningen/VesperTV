@@ -1,3 +1,5 @@
+import '../gm/gm_ai.dart';
+import '../utils/alpha_build.dart';
 import '../utils/focus_look.dart';
 import '../utils/refined_finish.dart';
 import 'player_options_order.dart';
@@ -134,6 +136,9 @@ class VideoPlayerPane extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
     if (channel == null || controller == null) {
+      if (kGmBuild && playback.error == null) {
+        return GmEmptyPlayer(playback: playback);
+      }
       // play() can refuse before anything starts (a disabled playlist):
       // say why instead of "Select a channel".
       return Center(
@@ -3781,7 +3786,9 @@ class _LabeledIconButtonState extends State<LabeledIconButton> {
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: TextStyle(
-                  color: _focused ? FocusLook.focusedText(context, accent) : Colors.white,
+                  color: _focused
+                      ? FocusLook.focusedText(context, accent)
+                      : Colors.white,
                   fontSize: 10,
                   fontWeight: _focused ? FontWeight.w700 : FontWeight.w500),
             ),

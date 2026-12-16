@@ -28,6 +28,7 @@ import '../services/playlist_manager.dart';
 import '../services/subtitle_tracks.dart';
 import '../utils/video_fit.dart';
 import '../widgets/player_controls.dart';
+import 'gm_ai.dart';
 import 'gm_data.dart';
 import 'gm_tracks.dart';
 import 'gm_ui.dart';
@@ -102,6 +103,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   @override
   void initState() {
     super.initState();
+    GmHome.players++;
     _playback = context.read<PlaybackService>();
     _epg = context.read<EpgService>();
     _playback.addListener(_onPlayback);
@@ -125,6 +127,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
 
   @override
   void dispose() {
+    GmHome.players--;
     _playback.removeListener(_onPlayback);
     _epg.guideRowsLoaded.removeListener(_onGuide);
     _hide?.cancel();
@@ -189,25 +192,36 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   }
 
   /// "FHD 50 b/s · RAW" ur hubbens mätning, annars ur bilden som spelas.
-  List<String> get _badges {
-    num n(Map m, String k) => m[k] as num? ?? 0;
-    final h = n(_hub, 'height') > 0 ? n(_hub, 'height') : n(_stats, 'height');
-    final fps = n(_hub, 'fps') > 0
-        ? n(_hub, 'fps')
-        : n(_stats, 'frameRate') > 0
-            ? n(_stats, 'frameRate')
-            : n(_stats, 'ptsFps');
-    if (h <= 0) return const [];
-    final name = h >= 1500
+  num get _height {
+    final h = _hub['height'] as num? ?? 0;
+    return h > 0 ? h : _stats['height'] as num? ?? 0;
+  }
+
+  String get _quality {
+    final h = _height;
+    return h >= 1500
         ? '4K'
         : h >= 1000
             ? 'FHD'
             : h >= 700
                 ? 'HD'
                 : 'SD';
+  }
+
+  List<String> get _badges {
+    num n(Map m, String k) => m[k] as num? ?? 0;
+    final fps = n(_hub, 'fps') > 0
+        ? n(_hub, 'fps')
+        : n(_stats, 'frameRate') > 0
+            ? n(_stats, 'frameRate')
+            : n(_stats, 'ptsFps');
+    if (_height <= 0) return const [];
     return [
-      [name, if (fps > 0) '${fps.round()} b/s', if (_hub['raw'] == true) 'RAW']
-          .join(' '),
+      [
+        _quality,
+        if (fps > 0) '${fps.round()} b/s',
+        if (_hub['raw'] == true) 'RAW'
+      ].join(' '),
       // Upplösningen står redan först.
       ...gmPlayingBadges({..._stats, 'width': 0, 'height': 0}, _caps),
       if (_source.isNotEmpty) _source,
@@ -227,7 +241,12 @@ class _GmPlayerViewState extends State<GmPlayerView> {
               ? '${gmRate(_hub['kbps'] as num)} (hubbens mätning)'
               : ''
         ),
-        ('Källa', _source),
+        (
+          'Källa',
+          [_source, if (_hub['raw'] == true) 'RAW']
+              .where((x) => x.isNotEmpty)
+              .join(' · ')
+        ),
       ]);
 
   void _onGuide() {
@@ -719,9 +738,10 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                   overflow: TextOverflow.ellipsis,
                   style: gmStyle(22, color: gmDim)),
             ],
-            if (_badges.isNotEmpty) ...[
+            if (_height > 0) ...[
               const SizedBox(height: 12),
-              GmBadges(_badges, size: 16),
+              // En rad; resten står i Info.
+              GmBadges([gmShortBadge(_quality, _stats, _caps)], size: 16),
             ],
           ]),
         ),

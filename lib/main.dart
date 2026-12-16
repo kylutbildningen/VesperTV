@@ -41,6 +41,7 @@ import 'services/desktop_window.dart';
 import 'screens/player_screen.dart';
 import 'screens/remote_button_actions.dart';
 import 'screens/settings/add_playlist_screen.dart';
+import 'gm/gm_ai.dart';
 import 'gm/gm_live_home.dart';
 import 'gm/gm_login_screen.dart';
 import 'gm/gm_xtream.dart';
@@ -270,7 +271,8 @@ Future<void> _main() async {
       final p = DesktopMiniPlayer.instance.player;
       return p != null && p.state.playing && !AppleTvRenderSize.isCovered(p);
     };
-    await L10n.apply(prefs.getString(AppConstants.keyLanguage) ?? L10n.defaultSetting);
+    await L10n.apply(
+        prefs.getString(AppConstants.keyLanguage) ?? L10n.defaultSetting);
     await SplashGreeting.pickNext(prefs);
   } catch (_) {
     await L10n.apply(L10n.defaultSetting);
@@ -1715,7 +1717,7 @@ class _NoxIptvAppState extends State<NoxIptvApp>
             navigatorKey: _navigatorKey,
             viewers: _viewerProfileService,
             pin: _parentalPin),
-        host: AppVesperHost(
+        host: (kGmBuild ? GmAiHost.new : AppVesperHost.new)(
             navigatorKey: _navigatorKey,
             playback: _playbackService,
             prefs: _preferences),
@@ -1764,7 +1766,7 @@ class _NoxIptvAppState extends State<NoxIptvApp>
         archive: _archiveService,
         storage: _storage,
         pin: _parentalPin,
-        host: AppVesperHost(
+        host: (kGmBuild ? GmAiHost.new : AppVesperHost.new)(
             navigatorKey: _navigatorKey,
             playback: _playbackService,
             prefs: _preferences),
@@ -2251,9 +2253,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
           storage: _storage,
           refreshGuide: () =>
               _epgService.refreshOnce(_playlistManager.epgSources()),
-          syncPlaylists: (stop) =>
-              _playlistManager.runDueCatalogSync(
-                  stop: stop, early: true, closedApp: true),
+          syncPlaylists: (stop) => _playlistManager.runDueCatalogSync(
+              stop: stop, early: true, closedApp: true),
         );
         // No-op for most launches (no key set, or already refreshed this
         // week) — see PlaylistManager.refreshWhatsNewTmdbIfDue's doc

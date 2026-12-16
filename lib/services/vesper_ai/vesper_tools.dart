@@ -9,6 +9,7 @@ import 'package:video_player_hdr/video_player_hdr.dart';
 import '../live_group_styles.dart';
 import '../live_style_scene.dart';
 import '../my_live_styles.dart';
+import '../../gm/gm_ai.dart';
 import '../../l10n/l10n.dart';
 import '../../models/archive_models.dart';
 import '../../models/channel.dart';
@@ -70,6 +71,7 @@ import '../user_groups.dart';
 import '../vod_buffering.dart';
 import 'watch_list.dart';
 import '../../utils/adult_groups.dart';
+import '../../utils/alpha_build.dart' show kGmBuild;
 import '../../utils/app_store.dart';
 import '../../utils/constants.dart';
 import '../../utils/desktop_platform.dart';
@@ -287,6 +289,12 @@ class VesperToolbox {
       };
     }
     try {
+      if (kGmBuild) {
+        // Vesper GM: movies, series and the GM player (lib/gm/gm_ai.dart).
+        final gm = await GmAi.call(this, name, args,
+            (question, a) => _confirmRemote(this, caller, question, a));
+        if (gm != null) return gm;
+      }
       return await t.run(this, args, caller);
     } on VesperToolError catch (e) {
       return {'error': e.message};

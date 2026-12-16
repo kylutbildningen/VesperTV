@@ -101,11 +101,13 @@ class _GmVodScreenState extends State<GmVodScreen> {
       unawaited(_loadSport());
       _local(notify: false);
     }
+    GmVod.closed.addListener(_load);
     _load();
   }
 
   @override
   void dispose() {
+    GmVod.closed.removeListener(_load);
     if (widget.home) {
       _manager.removeListener(_changed);
       _epg.removeListener(_changed);

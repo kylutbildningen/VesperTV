@@ -12,6 +12,7 @@ import '../services/archive_playback_sources.dart';
 import '../widgets/archive_source_drawer.dart';
 import '../widgets/live_source_drawer.dart';
 import '../widgets/episode_drawer.dart';
+import '../gm/gm_ai.dart';
 import '../gm/gm_player_overlay.dart';
 import '../utils/alpha_build.dart';
 import '../utils/playback_modal_back_guard.dart';
@@ -2178,8 +2179,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     final ch = _playback.currentChannel;
     // Catch-up keeps playing behind the guide, like live.
     // Vesper GM: Back always stops playback and releases the stream.
-    final shouldStopVod = kGmBuild ||
-        (ch != null && !ch.isLive && _playback.catchup == null);
+    final shouldStopVod = kGmBuild
+        ? !GmHome.takeover
+        : (ch != null && !ch.isLive && _playback.catchup == null);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (shouldStopVod) unawaited(_playback.stop());
       _playback.setFullscreenActive(false);

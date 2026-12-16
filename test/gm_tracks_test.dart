@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Vesper GM: språkval för ljud och undertext, sluttid och märken.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nox_iptv/gm/gm_ai.dart';
 import 'package:nox_iptv/gm/gm_tracks.dart';
 import 'package:nox_iptv/gm/gm_vod.dart';
 
@@ -208,5 +209,66 @@ void main() {
       'route': 'Bluetooth'
     });
     expect(caps.sound('eac3', 6, true), (channels: 2, atmos: false));
+  });
+
+  test('tv-bannern: ett märke på en rad', () {
+    const caps = GmVodCaps({'hdmiPcm': 2});
+    const stereo = {'audioChannels': 2, 'outPcm': true, 'route': 'Bluetooth'};
+    expect(gmShortBadge('FHD', stereo, caps), 'FHD · Stereo · BT');
+    expect(gmShortBadge('4K', {...stereo, 'audioChannels': 6}, caps),
+        '4K · 5.1 → stereo · BT');
+    expect(gmShortBadge('HD', const {}, caps), 'HD');
+  });
+
+  test('AI-verktyget: avsnitt ur namnet, rätt titel bland träffarna', () {
+    for (final s in [
+      'Severance S2 A5',
+      'Severance S02E05',
+      'Severance, säsong 2 avsnitt 5',
+      'Severance - season 2 episode 5'
+    ]) {
+      expect(gmSpokenEpisode(s), (name: 'Severance', season: 2, episode: 5),
+          reason: s);
+    }
+    expect(gmSpokenEpisode('Spider-Man 2'),
+        (name: 'Spider-Man 2', season: null, episode: null));
+    GmVodCard c(int id, String t) =>
+        GmVodCard({'id': id, 'kind': 'movie', 'title': t});
+    final hits = [c(1, 'Dune: Part Two'), c(2, 'Dune')];
+    expect(gmBestTitle('dune', hits)!.id, 2);
+    expect(gmBestTitle('dune part', hits)!.id, 1);
+    expect(gmBestTitle('dune', []), null);
+  });
+
+  test('avsnitt: fortsätter där man var, resten i kö', () {
+    final card = GmVodCard({'id': 7, 'kind': 'series', 'title': 'X'});
+    final d = {
+      'title': 'X',
+      'seasons': [
+        {
+          'episodes': [
+            {'season': 1, 'episode': 1, 'title': 'a', 'id': 'a', 'pos': 90},
+          ]
+        },
+        {
+          'episodes': [
+            {'season': 2, 'episode': 1, 'title': 'b', 'id': 'b'},
+          ]
+        },
+      ]
+    };
+    final all = gmEpisodes(d);
+    final p = gmEpisodePlay(card, d, all, const GmVodCaps({}));
+    expect(p.start, const Duration(seconds: 90));
+    expect(p.following!.subtitle, 'S2 A1 · b');
+    expect(
+        gmEpisodePlay(
+            card,
+            d,
+            [
+              {...all.first, 'watched': true}
+            ],
+            const GmVodCaps({})).start,
+        Duration.zero);
   });
 }

@@ -25,6 +25,7 @@ import '../services/subtitle_tracks.dart';
 import '../utils/video_fit.dart';
 import '../widgets/player_controls.dart';
 import '../widgets/subtitle_overlay.dart';
+import 'gm_ai.dart';
 import 'gm_profiles.dart';
 import 'gm_tracks.dart';
 import 'gm_ui.dart';
@@ -86,6 +87,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   @override
   void initState() {
     super.initState();
+    GmHome.players++;
     _playback = context.read<PlaybackService>();
     _playback.addListener(_attach);
     _attach();
@@ -96,6 +98,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   @override
   void dispose() {
+    GmHome.players--;
     _save();
     _playback.removeListener(_attach);
     _c?.removeListener(_onValue);
@@ -112,6 +115,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final c = _playback.controller;
     final s = GmVod.session;
     if (!identical(s, _session)) {
+      // Bytt utifrån (AI-verktyget): avsnittet som lämnas sparas.
+      if (_session != null && !_ended) _save();
       _session = s;
       _started = false;
       _starting = true;
@@ -143,6 +148,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   Duration get _pos =>
       _ready && !_starting ? _v!.position : _session?.start ?? Duration.zero;
   var _starting = true;
+  var _wasPlaying = false;
   bool get _playing => _v?.isPlaying ?? false;
 
   /// Spelaren öppnar filen på startläget (X-VesperTV-Start), på den hela
@@ -171,6 +177,19 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       }
       unawaited(_loadTracks());
     }
+    // Paus utifrån (AI-verktyget) syns och sparas som med fjärrkontrollen.
+    if (_wasPlaying && !v.isPlaying && !_starting && !_ended && mounted) {
+      _save();
+      if (_mode == _Mode.hidden) {
+        scheduleMicrotask(() {
+          if (mounted && !_playing && _mode == _Mode.hidden) {
+            setState(() => _mode = _Mode.bar);
+            _armHide();
+          }
+        });
+      }
+    }
+    _wasPlaying = v.isPlaying;
     if (!_starting && v.duration > const Duration(seconds: 30)) {
       _last = v.position;
       _lastDur = v.duration;

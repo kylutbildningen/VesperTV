@@ -35,7 +35,10 @@ class _Row {
 }
 
 class GmSearchScreen extends StatefulWidget {
-  const GmSearchScreen({super.key});
+  const GmSearchScreen({super.key, this.query = ''});
+
+  /// Sök direkt efter detta (AI-verktygen).
+  final String query;
 
   @override
   State<GmSearchScreen> createState() => _GmSearchScreenState();
@@ -77,6 +80,10 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
     super.initState();
     _manager = context.read<PlaylistManager>();
     _epg = context.read<EpgService>();
+    if (widget.query.isNotEmpty) {
+      _query = widget.query;
+      _typed();
+    }
   }
 
   @override
