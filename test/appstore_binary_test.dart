@@ -10,6 +10,7 @@ import 'package:nox_iptv/l10n/it.dart';
 import 'package:nox_iptv/l10n/l10n.dart';
 import 'package:nox_iptv/l10n/pl.dart';
 import 'package:nox_iptv/l10n/pt.dart';
+import 'package:nox_iptv/l10n/sv.dart';
 import 'package:nox_iptv/l10n/uk.dart';
 import 'package:nox_iptv/utils/app_store.dart';
 
@@ -44,6 +45,7 @@ const _languages = {
   'pl': (kPl, kPlStreams),
   'uk': (kUk, kUkStreams),
   'pt': (kPt, kPtStreams),
+  'sv': (kSv, kSvStreams),
 };
 
 /// The texts allowed in the Streams maps: the ones that name a torrent /

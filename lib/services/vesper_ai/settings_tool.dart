@@ -492,6 +492,7 @@ final List<_AiSetting> _aiSettings = [
         ('pl', 'Polski'),
         ('uk', 'Українська'),
         ('pt', 'Português (Portugal)'),
+        ('sv', 'Svenska'),
       ],
       read: (b) => b.prefs.language,
       write: (b, v) => b.prefs.setLanguage('$v')),

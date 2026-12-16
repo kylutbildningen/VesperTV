@@ -11,12 +11,13 @@ import 'fr.dart';
 import 'it.dart';
 import 'pl.dart';
 import 'pt.dart';
+import 'sv.dart';
 import 'uk.dart';
 import '../utils/app_store.dart' show kAppStoreBinary;
 
 /// App-wide UI language. English strings in the code are the keys
 /// (`tr('Settings')`); [_dictionaries] maps them to each other language
-/// ([kFr], [kEs], [kIt], [kEl], [kDe], [kPl], [kUk], [kPt]). A missing entry falls back to the English text, so
+/// ([kFr], [kEs], [kIt], [kEl], [kDe], [kPl], [kUk], [kPt], [kSv]). A missing entry falls back to the English text, so
 /// a forgotten string shows in English, never blank.
 ///
 /// Deliberately not Flutter's gen-l10n: many strings live in services and
@@ -34,7 +35,7 @@ class L10n {
   static String setting = 'auto';
 
   /// The resolved language actually in use: 'en', 'fr', 'es', 'it', 'el', 'de',
-  /// 'pl', 'uk' or 'pt' (European Portuguese; a Brazilian device gets it too).
+  /// 'pl', 'uk', 'sv' or 'pt' (European Portuguese; a Brazilian device gets it too).
   static String code = 'en';
 
   static Locale get locale => Locale(code);
@@ -49,6 +50,7 @@ class L10n {
     Locale('pl'),
     Locale('uk'),
     Locale('pt'),
+    Locale('sv'),
   ];
 
   static bool _supported(String c) => c == 'en' || _dictionaries.containsKey(c);
@@ -60,6 +62,7 @@ class L10n {
         ? newSetting
         : (_supported(device) ? device : 'en');
     await initializeDateFormatting(code);
+    if (code == 'sv') await applySwedishDates();
     Intl.defaultLocale = code;
   }
 }
@@ -73,6 +76,7 @@ const Map<String, Map<String, String>> _dictionaries = {
   'pl': kPl,
   'uk': kUk,
   'pt': kPt,
+  'sv': kSv,
 };
 
 /// Texts that name debrid / torrent / usenet / Stremio services
@@ -87,6 +91,7 @@ const Map<String, Map<String, String>> _streamDictionaries = {
   'pl': kPlStreams,
   'uk': kUkStreams,
   'pt': kPtStreams,
+  'sv': kSvStreams,
 };
 
 /// Translate [en] into the current language. `{name}` placeholders are filled
@@ -127,8 +132,54 @@ String _deOrdinal(String n) => '$n.';
 String _plOrdinal(String n) => '$n.';
 String _ukOrdinal(String n) => '$n-й';
 String _ptOrdinal(String n) => '$n.º';
+// 1:a, 2:a, 21:a, men 11:e och 12:e.
+String _svOrdinal(String n) =>
+    RegExp(r'(^|[^1])[12]$').hasMatch(n) ? '$n:a' : '$n:e';
 
 const Map<String, _SportsLanguage> _sportsLanguages = {
+  'sv': _SportsLanguage(
+    ordinal: _svOrdinal,
+    overtime: 'förl.',
+    shootout: 'straffar',
+    words: {
+      'Final': 'Slut',
+      'Halftime': 'Halvtid',
+      'Half': 'halvlek',
+      'Delayed': 'Försenad',
+      'Rain Delay': 'Regnuppehåll',
+      'Postponed': 'Uppskjuten',
+      'Canceled': 'Inställd',
+      'Cancelled': 'Inställd',
+      'Suspended': 'Avbruten',
+      'Forfeit': 'Walkover',
+      'End of': 'Slut på',
+      'End': 'Slut på',
+      'Top': 'Första halvan av',
+      'Bot': 'Andra halvan av',
+      'Bottom': 'Andra halvan av',
+      'Mid': 'Mitten av',
+      'Middle': 'Mitten av',
+      'OT': 'Förl.',
+      'SO': 'Straffar',
+      'FT': 'Slut',
+      'HT': 'Halvtid',
+      'AET': 'Efter förl.',
+      'Pens': 'Straffar',
+      'Intermission': 'Periodpaus',
+      'Quarter': 'quarter',
+      'Period': 'perioden',
+      'Inning': 'inning',
+      // Golf / racing.
+      'Round': 'Rond',
+      'Race': 'Lopp',
+      'Qualifying': 'Kval',
+      'Complete': 'Klart',
+      'In Progress': 'Pågår',
+      'Play Complete': 'Ronden klar',
+      'Scheduled': 'Planerad',
+      'Lap': 'Varv',
+    },
+  ),
   'fr': _SportsLanguage(
     ordinal: _frOrdinal,
     overtime: 'prol.',
