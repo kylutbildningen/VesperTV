@@ -101,7 +101,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
     unawaited(GmPopular.instance.load().then((_) => _recompute()));
     unawaited(_manager.ensureLiveChannelsLoaded().then((_) => _recompute()));
     _recompute(notify: false);
-    GmRegion.changed.addListener(_changed);
+    GmRegion.changed.addListener(_regionChanged);
     unawaited(_signal.run());
     _listTimer =
         Timer.periodic(const Duration(minutes: 20), (_) => _refreshList());
@@ -171,7 +171,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
   void dispose() {
     if (GmHome.current == this) GmHome.current = null;
     _signal.stop();
-    GmRegion.changed.removeListener(_changed);
+    GmRegion.changed.removeListener(_regionChanged);
     GuideKey.unregister(this);
     _manager.removeListener(_changed);
     _epg.removeListener(_changed);
@@ -185,6 +185,20 @@ class _GmLiveHomeState extends State<GmLiveHome>
     _popWin.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  var _region = GmRegion.current;
+
+  /// Nytt land, kanske valt i den andra appen: börja om från första kanalen.
+  /// Bakgrundsbilden hör annars kvar till det gamla landets program.
+  void _regionChanged() {
+    if (_region != GmRegion.current) {
+      _region = GmRegion.current;
+      _heroTimer?.cancel();
+      _chanIndex = _popIndex = 0;
+      _heroImage = null;
+    }
+    _changed();
   }
 
   /// Listor och guide ändras ofta under en uppdatering: räkna om högst
