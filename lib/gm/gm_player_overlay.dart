@@ -30,6 +30,7 @@ import '../utils/video_fit.dart';
 import '../widgets/player_controls.dart';
 import 'gm_ai.dart';
 import 'gm_data.dart';
+import 'gm_region.dart';
 import 'gm_tracks.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
@@ -259,7 +260,8 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     final zap = _playback.zapList;
     var list = zap != null && zap.isNotEmpty
         ? zap
-        : gmChannelsFor(context.read<PlaylistManager>(), _epg, GmSection.hem);
+        : gmChannelsFor(context.read<PlaylistManager>(), _epg, GmSection.hem,
+            region: GmRegion.of(_live));
     if (!list.any((c) => c.id == _live.id)) list = [_live, ...list];
     _channels = list;
   }

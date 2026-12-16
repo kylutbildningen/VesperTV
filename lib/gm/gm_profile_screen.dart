@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'gm_profiles.dart';
+import 'gm_region.dart';
 import 'gm_tracks.dart';
 import 'gm_ui.dart';
 
@@ -22,12 +23,15 @@ class GmProfileScreen extends StatefulWidget {
 }
 
 class _Edit {
-  _Edit(this.id, this.name, this.color, this.kids, this.lang);
+  _Edit(this.id, this.name, this.color, this.kids, this.lang, this.region);
   final int? id;
   String name;
   Color color;
   bool kids;
   GmLang lang;
+
+  /// Barnprofilen: alltid Sverige.
+  String region;
 }
 
 class _GmProfileScreenState extends State<GmProfileScreen> {
@@ -138,8 +142,8 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
     setState(() {
       _edit = p == null
           ? _Edit(null, '', GmProfiles.colors[_all.length % 8], false,
-              const GmLang())
-          : _Edit(p.id, p.name, p.color, p.kids, p.lang);
+              const GmLang(), GmRegion.account.first)
+          : _Edit(p.id, p.name, p.color, p.kids, p.lang, p.region);
       _row = 0;
       _col = 0;
       _notice = null;
@@ -152,6 +156,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
         0 || 1 || 2 => 10,
         3 => 2,
         4 => GmProfiles.colors.length,
+        5 => GmRegion.choices.length > 1 ? 2 : 1,
         _ => row < _last ? 1 : _buttons.length,
       };
 
@@ -197,7 +202,13 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
         case 4:
           e.color = GmProfiles.colors[_col];
         case 5:
-          e.kids = !e.kids;
+          if (_col == 0) {
+            e.kids = !e.kids;
+            if (e.kids) e.region = GmRegion.account.first;
+          } else if (!e.kids) {
+            final all = GmRegion.choices;
+            e.region = all[(all.indexOf(e.region) + 1) % all.length];
+          }
         default:
           final b = _buttons[_col];
           if (b == 'Avbryt') {
@@ -230,7 +241,11 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
         await GmProfiles.delete(e.id!);
       } else {
         await GmProfiles.save(e.id,
-            name: name, color: e.color, kids: e.kids, lang: e.lang);
+            name: name,
+            color: e.color,
+            kids: e.kids,
+            lang: e.lang,
+            region: e.region);
       }
       if (!mounted) return;
       setState(() {
@@ -488,10 +503,17 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
                 ),
             ]),
             const SizedBox(height: 18),
-            _key(
-                e.kids ? '✓  Barnprofil: bara barninnehåll' : 'Barnprofil: nej',
-                at(5, 0),
-                width: 500),
+            Row(children: [
+              _key(
+                  e.kids
+                      ? '✓  Barnprofil: bara barninnehåll'
+                      : 'Barnprofil: nej',
+                  at(5, 0),
+                  width: 440),
+              if (GmRegion.choices.length > 1)
+                _key('Region: ${GmRegion.name(e.region)}', at(5, 1),
+                    width: 376),
+            ]),
             const SizedBox(height: 14),
             for (var i = 0; i < GmLang.rows.length; i++)
               _choice(GmLang.rows[i].$2, e.lang.label(i), at(6 + i, 0)),

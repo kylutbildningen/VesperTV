@@ -25,6 +25,7 @@ import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
 import 'gm_epg_extra.dart';
 import 'gm_play.dart';
+import 'gm_region.dart';
 import 'gm_ui.dart';
 
 enum _Zone { rail, buttons, pills, grid }
@@ -53,7 +54,10 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
   late EpgService _epg;
 
   var _zone = _Zone.grid;
-  var _button = 1;
+
+  /// Flikarna (Sverige, Spanien) ligger först i raden när de finns.
+  int get _tabs => GmRegion.tabs.length;
+  late var _button = _tabs + 1;
   var _railIndex = gmRailIndexOf('tabla');
   var _pill = 0;
   String? _group; // null = alla
@@ -84,6 +88,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     _epg.addListener(_changed);
     _epg.guideRowsLoaded.addListener(_changed);
     _manager.addListener(_changed);
+    GmRegion.changed.addListener(_changed);
     _tick = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -105,6 +110,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     _epg.removeListener(_changed);
     _epg.guideRowsLoaded.removeListener(_changed);
     _manager.removeListener(_changed);
+    GmRegion.changed.removeListener(_changed);
     _tick?.cancel();
     _refresh?.cancel();
     _noticeTimer?.cancel();
@@ -129,7 +135,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
       DateTime(t.year, t.month, t.day, t.hour, t.minute < 30 ? 0 : 30);
 
   void _loadChannels() {
-    final all = _manager.visibleChannels(category: 'tv');
+    final all = GmRegion.channels(_manager);
     final groups = <String>[];
     for (final c in all) {
       if (c.group.trim().isNotEmpty && !groups.contains(c.group)) {
@@ -242,7 +248,8 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
         if (dx < 0 && _button == 0) {
           _zone = _Zone.rail;
         } else if (dx != 0) {
-          _button = (_button + dx).clamp(0, 2);
+          _button = (_button + dx).clamp(0, _tabs + 2);
+          if (_button < _tabs) _pickTab(GmRegion.tabs[_button]);
         }
         if (dy > 0) _zone = _Zone.pills;
         if (ok) _pressButton();
@@ -292,9 +299,29 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     _showTime();
   }
 
+  /// Byter land. En vald grupp blir det nya landets första, "Alla" förblir.
+  void _pickTab(String code) {
+    if (code == GmRegion.current) return;
+    GmRegion.pickTab(code);
+    final grouped = _group != null;
+    _group = null;
+    _row = 0;
+    _top = 0;
+    _loadChannels();
+    if (grouped && _groups.isNotEmpty) {
+      _group = _groups.first;
+      _loadChannels();
+    }
+  }
+
   void _pressButton() {
+    if (_button < _tabs) {
+      _pickTab(GmRegion.tabs[_button]);
+      if (_channels.isNotEmpty) _zone = _Zone.grid;
+      return;
+    }
     final now = DateTime.now();
-    switch (_button) {
+    switch (_button - _tabs) {
       case 0:
         final days = [
           for (var d = -7; d <= 7; d++)
@@ -323,7 +350,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
         if (_channels.isNotEmpty) _zone = _Zone.grid;
       case 2:
         final names = ['Alla', ..._groups];
-        _openMenu('Grupp', names,
+        _openMenu('Grupp', [for (final n in names) GmRegion.groupName(n)],
             _group == null ? 0 : names.indexOf(_group!).clamp(0, 999), (i) {
           _group = i == 0 ? null : names[i];
           _row = 0;
@@ -515,11 +542,18 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     final labels = [
       'Välj dag: ${gmDayLabel(_focusTime, now)}',
       'Hoppa till Live',
-      'Grupp: ${_group ?? 'Alla'}',
+      'Grupp: ${GmRegion.groupName(_group ?? 'Alla')}',
     ];
     return Row(children: [
+      if (_tabs > 0) ...[
+        GmRegionTabs(
+            focused: _zone == _Zone.buttons && _button < _tabs,
+            onTap: (code) => setState(() => _pickTab(code))),
+        const SizedBox(width: 16),
+      ],
       for (var i = 0; i < 3; i++)
-        _pillBox(labels[i], focused: _zone == _Zone.buttons && _button == i)
+        _pillBox(labels[i],
+            focused: _zone == _Zone.buttons && _button == _tabs + i)
     ]);
   }
 

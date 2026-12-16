@@ -6,9 +6,9 @@
 // egen lista. Hemnätets adress ges vid bygget; inloggningen står i gm_auth.dart.
 import 'dart:convert';
 
-
 import '../models/channel.dart';
 import 'gm_auth.dart';
+import 'gm_region.dart';
 
 const String kGmHubUrl = String.fromEnvironment('GM_HUB_URL');
 const String kGmHubRemote = String.fromEnvironment('GM_HUB_REMOTE');
@@ -27,7 +27,8 @@ class GmChannelRef {
       required this.logo,
       required this.start,
       required this.ppv,
-      required this.token});
+      required this.token,
+      this.country = 'SE'});
   final int number;
   final String name;
 
@@ -39,6 +40,9 @@ class GmChannelRef {
   final bool ppv;
   final String token;
 
+  /// Kanalens region (SE, ES).
+  final String country;
+
   factory GmChannelRef.fromJson(Map<String, dynamic> j) => GmChannelRef(
         number: (j['number'] as num?)?.toInt() ?? 0,
         name: j['name'] as String? ?? '',
@@ -47,6 +51,7 @@ class GmChannelRef {
         start: DateTime.tryParse(j['start'] as String? ?? '')?.toLocal(),
         ppv: j['ppv'] == true,
         token: j['token'] as String? ?? '',
+        country: j['country'] as String? ?? 'SE',
       );
 
   /// true = fungerar, false = fungerar inte, null = inte testad (eller bara
@@ -188,6 +193,7 @@ class GmHub {
   Map<String, GmHealth> health = const {};
   GmSports? _sports;
   DateTime? _sportsAt;
+  String? _sportsFor;
 
   Future<void> loadHealth() async {
     try {
@@ -225,13 +231,15 @@ class GmHub {
 
   Future<GmSports> sports({bool force = false}) async {
     final cached = _sports;
+    final region = GmRegion.choice;
     if (!force &&
         cached != null &&
+        _sportsFor == region &&
         DateTime.now().difference(_sportsAt!) < const Duration(minutes: 2)) {
       return cached;
     }
     final res = await gmHttp
-        .get(Uri.parse('${await base()}/out/sports.json'))
+        .get(Uri.parse('${await base()}/out/sports.json?region=$region'))
         .timeout(const Duration(seconds: 15));
     if (!GmAuth.check(res) || res.statusCode != 200) {
       throw Exception('Hubben svarade ${res.statusCode}');
@@ -246,6 +254,7 @@ class GmHub {
     ]);
     await loadHealth();
     _sports = out;
+    _sportsFor = region;
     _sportsAt = DateTime.now();
     return out;
   }
@@ -265,14 +274,19 @@ class GmHub {
 
   /// Hubbens kanal i Vespers lista: samma namn (PPV: sändningens namn),
   /// annars samma kanalnummer.
-  static Channel? find(GmChannelRef ref, List<Channel> channels) {
+  static Channel? find(GmChannelRef ref, List<Channel> all) {
+    final channels = [
+      for (final c in all)
+        if (GmRegion.of(c) == ref.country) c
+    ];
     for (final want in {norm(ref.tune), norm(ref.name)}) {
       if (want.isEmpty) continue;
       for (final c in channels) {
         if (norm(c.name) == want) return c;
       }
     }
-    if (ref.number > 0) {
+    // Numret gäller bara listans första land.
+    if (ref.number > 0 && ref.country == GmRegion.account.first) {
       for (final c in channels) {
         if (c.number == ref.number) return c;
       }

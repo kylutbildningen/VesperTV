@@ -20,6 +20,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'gm_hub.dart';
+import 'gm_region.dart';
 
 /// Anrop till hubben: enhetens token går som Authorization: Bearer på
 /// appens vägar (/app/...), aldrig i adressen.
@@ -91,6 +92,7 @@ class GmAuth {
 
   static Future<void> init() async {
     if (state.value != GmAuthState.unknown) return;
+    await GmRegion.load();
     try {
       _token = await _storage.read(key: _key);
     } catch (e) {
@@ -119,6 +121,10 @@ class GmAuth {
       deviceName = (j['device'] as Map?)?['name'] as String? ?? '';
       expires = DateTime.tryParse(j['expires'] as String? ?? '');
       daysLeft = (j['days_left'] as num?)?.toInt();
+      GmRegion.setAccount([
+        for (final r in (j['regions'] as List? ?? const []))
+          (r as Map)['code'] as String
+      ]);
       if (state.value != GmAuthState.signedIn) {
         state.value = GmAuthState.signedIn;
       }

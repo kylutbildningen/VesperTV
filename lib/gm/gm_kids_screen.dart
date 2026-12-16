@@ -20,6 +20,7 @@ import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
 import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
+import 'gm_region.dart';
 import '../services/app_exit.dart';
 import 'gm_play.dart';
 import 'gm_profiles.dart';
@@ -106,7 +107,9 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
 
   void _build() {
     final now = DateTime.now();
-    final all = _manager.visibleChannels(category: 'tv');
+    // Barnsidan är svensk oavsett profilens region.
+    final all = GmRegion.channels(_manager,
+        region: GmRegion.account.contains('SE') ? 'SE' : null);
     final kids = gmKidsChannels(all);
     _kids = kids;
     final kidIds = {for (final c in kids) c.id};

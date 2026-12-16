@@ -15,7 +15,7 @@ import 'gm_tracks.dart';
 
 class GmProfile {
   const GmProfile(this.id, this.name, this.color, this.kids,
-      {this.lang = const GmLang()});
+      {this.lang = const GmLang(), this.region = 'SE'});
   final int id;
   final String name;
   final Color color;
@@ -23,6 +23,9 @@ class GmProfile {
 
   /// Standardspråk för ljud och undertext (film och serier).
   final GmLang lang;
+
+  /// SE, ES eller ALLA (GmRegion).
+  final String region;
 
   String get initial =>
       name.trim().isEmpty ? '?' : name.trim().substring(0, 1).toUpperCase();
@@ -40,7 +43,8 @@ class GmProfile {
       j['name'] as String? ?? '',
       parseColor(j['color'] as String?),
       j['kids'] == true,
-      lang: GmLang.fromJson(j['lang']));
+      lang: GmLang.fromJson(j['lang']),
+      region: j['region'] as String? ?? 'SE');
 }
 
 class GmProfiles {
@@ -112,7 +116,8 @@ class GmProfiles {
       {required String name,
       required Color color,
       required bool kids,
-      required GmLang lang}) async {
+      required GmLang lang,
+      required String region}) async {
     final uri = Uri.parse(
         '${await GmHub.base()}/vod/profiles${id == null ? '' : '/$id'}');
     final body = jsonEncode({
@@ -120,6 +125,7 @@ class GmProfiles {
       'color': GmProfile(0, '', color, false).hex,
       'kids': kids,
       'lang': lang.toJson(),
+      'region': region,
     });
     const headers = {'Content-Type': 'application/json'};
     final res = await (id == null

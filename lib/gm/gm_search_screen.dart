@@ -16,6 +16,7 @@ import '../models/channel.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
 import 'gm_data.dart';
+import 'gm_region.dart';
 import 'gm_play.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
@@ -113,7 +114,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
     final byProgram = <Channel>[];
     if (q.length >= 2) {
       for (final c in _manager.visibleChannels(category: 'tv')) {
-        if (gmIsRadio(c)) continue;
+        if (gmIsRadio(c) || !GmRegion.allows(c)) continue;
         final name = _fold(c.name);
         if (name.contains(q)) {
           name.startsWith(q) ? byName.insert(0, c) : byName.add(c);

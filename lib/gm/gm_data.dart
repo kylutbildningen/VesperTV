@@ -12,6 +12,7 @@ import '../models/channel.dart';
 import '../models/epg_program.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
+import 'gm_region.dart';
 
 /// Avdelningarna i menyraden som väljer kanaler.
 enum GmSection { hem, sverige, film, barn, sport, ppv }
@@ -35,8 +36,9 @@ bool gmNowIs(EpgService epg, Channel c, String category) =>
 
 /// Kanalerna för en avdelning, i listans egen ordning.
 List<Channel> gmChannelsFor(
-    PlaylistManager manager, EpgService epg, GmSection section) {
-  final all = manager.visibleChannels(category: 'tv');
+    PlaylistManager manager, EpgService epg, GmSection section,
+    {String? region}) {
+  final all = GmRegion.channels(manager, region: region);
   bool tv(Channel c) => !gmIsPpv(c) && !gmIsRadio(c);
   switch (section) {
     case GmSection.hem:
@@ -194,7 +196,7 @@ String gmSpotlightTitle(GmSection s) => switch (s) {
 List<GmNowItem> gmSpotlight(
     PlaylistManager manager, EpgService epg, GmSection section,
     {int limit = 14}) {
-  final all = manager.visibleChannels(category: 'tv');
+  final all = GmRegion.channels(manager);
   bool tv(Channel c) => !gmIsPpv(c) && !gmIsRadio(c);
   int byScore(Channel a, Channel b) => GmPopular.instance
       .scoreOf(b.id)

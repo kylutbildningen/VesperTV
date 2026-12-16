@@ -37,13 +37,14 @@ import 'gm_login_screen.dart';
 import 'gm_play.dart';
 import 'gm_profile_screen.dart';
 import 'gm_profiles.dart';
+import 'gm_region.dart';
 import 'gm_search_screen.dart';
 import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
 import 'gm_vod_screen.dart';
 
-enum _Zone { rail, channels, popular }
+enum _Zone { rail, regions, channels, popular }
 
 class GmLiveHome extends StatefulWidget {
   const GmLiveHome({super.key});
@@ -100,6 +101,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
     unawaited(GmPopular.instance.load().then((_) => _recompute()));
     unawaited(_manager.ensureLiveChannelsLoaded().then((_) => _recompute()));
     _recompute(notify: false);
+    GmRegion.changed.addListener(_changed);
+    unawaited(_signal.run());
     _listTimer =
         Timer.periodic(const Duration(minutes: 20), (_) => _refreshList());
     Timer(const Duration(seconds: 12), _refreshList);
@@ -130,25 +133,34 @@ class _GmLiveHomeState extends State<GmLiveHome>
 
   Timer? _listTimer;
   var _listBusy = false;
+  late final _signal = GmListSignal(_listsChanged);
+
+  /// Hubben säger att kontots listor har ändrats: livekanalerna och guiden
+  /// hämtas om direkt (filmkatalogen rörs inte), dock inte medan något spelas.
+  Future<bool> _listsChanged() async {
+    if (!mounted || !await _refreshList(force: true)) return false;
+    if (mounted) unawaited(_epg.refreshOnce(_manager.epgSources()));
+    return true;
+  }
 
   /// Hubbens lista ändras (PPV-kanaler, grupper): hämta om den i bakgrunden
   /// om det gått mer än tre timmar, och inte medan något spelas.
-  Future<void> _refreshList() async {
-    if (!mounted || _listBusy) return;
-    if (context.read<PlaybackService>().currentChannel != null) return;
+  Future<bool> _refreshList({bool force = false}) async {
+    if (!mounted || _listBusy) return false;
+    if (context.read<PlaybackService>().currentChannel != null) return false;
     final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now().millisecondsSinceEpoch;
     final last = prefs.getInt('gm_list_refreshed_v3') ?? 0;
-    if (now - last < 3 * 3600 * 1000) {
-      return;
-    }
+    if (!force && now - last < 3 * 3600 * 1000) return false;
     _listBusy = true;
     try {
       final done = await _manager.gmRefreshLiveLists();
       if (done) await prefs.setInt('gm_list_refreshed_v3', now);
       debugPrint('GM: kanallistan hämtad om: $done');
+      return done;
     } catch (e) {
       debugPrint('GM: kanallistan kunde inte hämtas om ($e)');
+      return false;
     } finally {
       _listBusy = false;
       if (mounted) _recompute();
@@ -158,6 +170,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
   @override
   void dispose() {
     if (GmHome.current == this) GmHome.current = null;
+    _signal.stop();
+    GmRegion.changed.removeListener(_changed);
     GuideKey.unregister(this);
     _manager.removeListener(_changed);
     _epg.removeListener(_changed);
@@ -192,6 +206,9 @@ class _GmLiveHomeState extends State<GmLiveHome>
     }
     if (_popIndex >= popular.length) {
       _popIndex = popular.isEmpty ? 0 : popular.length - 1;
+    }
+    if (_zone == _Zone.regions && GmRegion.tabs.isEmpty) {
+      _zone = _Zone.channels;
     }
     if (!_touched && channels.isNotEmpty) _zone = _Zone.channels;
     if (_zone == _Zone.channels && channels.isEmpty) {
@@ -261,6 +278,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
     switch (_zone) {
       case _Zone.rail:
         break;
+      case _Zone.regions:
+        if (!_stepRegion(-1)) _zone = _Zone.rail;
       case _Zone.channels:
         if (_chanIndex > 0) {
           _chanIndex--;
@@ -285,7 +304,11 @@ class _GmLiveHomeState extends State<GmLiveHome>
           _zone = _Zone.channels;
         } else if (_popular.isNotEmpty) {
           _zone = _Zone.popular;
+        } else if (GmRegion.tabs.isNotEmpty) {
+          _zone = _Zone.regions;
         }
+      case _Zone.regions:
+        _stepRegion(1);
       case _Zone.channels:
         if (_chanIndex < _channels.length - 1) _chanIndex++;
       case _Zone.popular:
@@ -295,12 +318,33 @@ class _GmLiveHomeState extends State<GmLiveHome>
     return KeyEventResult.handled;
   }
 
+  /// Nästa eller förra landet i flikraden. false = redan ytterst.
+  bool _stepRegion(int step) {
+    final tabs = GmRegion.tabs;
+    final i = tabs.indexOf(GmRegion.current) + step;
+    if (i < 0 || i >= tabs.length) return false;
+    _pickRegion(tabs[i]);
+    return true;
+  }
+
+  void _pickRegion(String code) {
+    GmRegion.pickTab(code);
+    _chanIndex = 0;
+    _popIndex = 0;
+    _chanWin.first = 0;
+    _popWin.first = 0;
+    _recompute(notify: false);
+  }
+
   KeyEventResult _vertical(int step) {
     switch (_zone) {
       case _Zone.rail:
         _railIndex = (_railIndex + step).clamp(0, gmRailItems.length - 1);
+      case _Zone.regions:
+        if (step > 0 && _channels.isNotEmpty) _zone = _Zone.channels;
       case _Zone.channels:
         if (step > 0 && _popular.isNotEmpty) _zone = _Zone.popular;
+        if (step < 0 && GmRegion.tabs.isNotEmpty) _zone = _Zone.regions;
       case _Zone.popular:
         if (step < 0 && _channels.isNotEmpty) _zone = _Zone.channels;
     }
@@ -312,6 +356,9 @@ class _GmLiveHomeState extends State<GmLiveHome>
     switch (_zone) {
       case _Zone.rail:
         _openRail(_railIndex);
+      case _Zone.regions:
+        if (_channels.isNotEmpty) _zone = _Zone.channels;
+        _moved();
       case _Zone.channels:
         if (_channels.isNotEmpty) _play(_channels[_chanIndex], _channels);
       case _Zone.popular:
@@ -525,6 +572,17 @@ class _GmLiveHomeState extends State<GmLiveHome>
               ),
               const Positioned.fill(
                   child: RepaintBoundary(child: _HeroShade())),
+              if (GmRegion.tabs.isNotEmpty)
+                Positioned(
+                  left: 160,
+                  top: 48,
+                  child: GmRegionTabs(
+                      focused: _zone == _Zone.regions,
+                      onTap: (code) {
+                        _pickRegion(code);
+                        _moved();
+                      }),
+                ),
               Positioned(
                 left: 160,
                 top: 170,

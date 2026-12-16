@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Vesper GM: regioner (Sverige, Spanien).
+//
+//   Kontots regioner kommer från hubben (/enhet/me) och profilens val sparas
+//   där. Hubbens lista har alla kontots kanaler: första regionens grupper
+//   heter som förut, övriga har landet framför ("ES · Deportes"). Med "Båda"
+//   väljer flikraden överst på Live-start och Tablå vilket land som visas;
+//   sporten blandas.
+//
+//   GmListSignal väntar på hubbens besked om att kontots listor har ändrats
+//   (/enhet/signal) och låter Live-start hämta om kanallistan direkt.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/channel.dart';
+import '../services/playlist_manager.dart';
+import 'gm_auth.dart';
+import 'gm_hub.dart';
+import 'gm_profiles.dart';
+import 'gm_ui.dart';
+
+class GmLeague {
+  const GmLeague(this.name, this.sport, this._match);
+  final String name;
+  final String sport;
+  final String _match;
+
+  bool has(GmSportEvent e) =>
+      e.sport == sport &&
+      RegExp(_match, caseSensitive: false).hasMatch(e.league);
+}
+
+class GmRegion {
+  GmRegion._();
+
+  static const both = 'ALLA';
+  static const _names = {'SE': 'Sverige', 'ES': 'Spanien', both: 'Båda'};
+  static const _key = 'gm_regions';
+
+  /// Kontots regioner, den första först. Räknas upp när de ändras.
+  static List<String> account = const ['SE'];
+  static final changed = ValueNotifier<int>(0);
+
+  static var _tab = '';
+
+  static String name(String code) => _names[code] ?? code;
+
+  static Future<void> load() async {
+    final saved = (await SharedPreferences.getInstance()).getStringList(_key);
+    if (saved != null && saved.isNotEmpty) account = saved;
+  }
+
+  static void setAccount(List<String> regions) {
+    if (regions.isEmpty || regions.join() == account.join()) return;
+    account = regions;
+    changed.value++;
+    unawaited(SharedPreferences.getInstance()
+        .then((p) => p.setStringList(_key, regions)));
+  }
+
+  /// Valen i profilen: kontots regioner och Båda.
+  static List<String> get choices =>
+      account.length > 1 ? [...account, both] : account;
+
+  /// Profilens val. Barnprofilen: Sverige.
+  static String get choice {
+    final home = account.contains('SE') ? 'SE' : account.first;
+    final p = GmProfiles.active;
+    if (p == null || p.kids) return home;
+    return choices.contains(p.region) ? p.region : home;
+  }
+
+  static bool get mixed => choice == both;
+
+  /// Flikarna överst, tom utan "Båda".
+  static List<String> get tabs => mixed ? account : const [];
+
+  /// Landet som Live-start, Tablå och kanalremsan visar.
+  static String get current => !mixed
+      ? choice
+      : account.contains(_tab)
+          ? _tab
+          : account.first;
+
+  static void pickTab(String code) {
+    if (_tab == code) return;
+    _tab = code;
+    changed.value++;
+  }
+
+  static final _prefix = RegExp(r'^([A-Z]{2}) · ');
+
+  static String of(Channel c) =>
+      _prefix.firstMatch(c.group)?.group(1) ?? account.first;
+
+  /// Gruppens namn utan landet framför.
+  static String groupName(String group) => group.replaceFirst(_prefix, '');
+
+  /// Kanaler i [region], annars i landet som visas.
+  static List<Channel> channels(PlaylistManager m, {String? region}) {
+    final want = region ?? current;
+    return [
+      for (final c in m.visibleChannels(category: 'tv'))
+        if (of(c) == want) c
+    ];
+  }
+
+  /// Hör kanalen till profilens val (sökningen)?
+  static bool allows(Channel c) => mixed || of(c) == choice;
+
+  /// Spanska ligor i sportmenyn när Spanien är valt.
+  static List<GmLeague> get leagues =>
+      choice == 'ES' || (mixed && account.contains('ES'))
+          ? const [
+              GmLeague('LaLiga', 'Fotboll', r'\bla ?liga\b'),
+              GmLeague('Liga de Campeones', 'Fotboll',
+                  r'liga de campeones|champions league'),
+              GmLeague('Copa del Rey', 'Fotboll', r'copa del rey'),
+              GmLeague('ACB', 'Basket', r'\bacb\b|endesa'),
+            ]
+          : const [];
+
+  /// Märket på ett sportkort när länderna blandas: "ES" eller "SE · ES".
+  static String? badge(GmSportEvent e) {
+    if (!mixed) return null;
+    final lands = {for (final c in e.channels) c.country}.toList()
+      ..sort((a, b) => account.indexOf(a).compareTo(account.indexOf(b)));
+    return lands.any((l) => l != account.first) ? lands.join(' · ') : null;
+  }
+}
+
+/// Flikraden "Sverige · Spanien".
+class GmRegionTabs extends StatelessWidget {
+  const GmRegionTabs({super.key, required this.focused, required this.onTap});
+  final bool focused;
+  final void Function(String code) onTap;
+
+  @override
+  Widget build(BuildContext context) =>
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final code in GmRegion.tabs)
+          GestureDetector(
+            onTap: () => onTap(code),
+            child: Container(
+              margin: const EdgeInsets.only(right: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+              decoration: BoxDecoration(
+                color: code != GmRegion.current
+                    ? gmChip
+                    : focused
+                        ? gmFocusYellow
+                        : gmAccent,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Text(GmRegion.name(code),
+                  style: gmStyle(22,
+                      weight: FontWeight.w600,
+                      color: code == GmRegion.current ? gmInk : gmText)),
+            ),
+          ),
+      ]);
+}
+
+/// Väntar på hubbens besked om ändrade listor medan appen visas.
+class GmListSignal {
+  GmListSignal(this.onChange);
+
+  /// Hämtar om kanallistan. false = gick inte nu (något spelas), försök igen.
+  final Future<bool> Function() onChange;
+
+  static const _key = 'gm_list_rev';
+  var _stopped = false;
+
+  void stop() => _stopped = true;
+
+  Future<void> run() async {
+    final prefs = await SharedPreferences.getInstance();
+    while (!_stopped) {
+      final life = WidgetsBinding.instance.lifecycleState;
+      var wait = const Duration(seconds: 20);
+      if (GmHub.enabled &&
+          GmAuth.signedIn &&
+          (life == null || life == AppLifecycleState.resumed)) {
+        try {
+          final have = prefs.getString(_key) ?? '';
+          final res = await gmHttp
+              .get(Uri.parse('${await GmHub.base()}/enhet/signal?rev=$have'))
+              .timeout(const Duration(seconds: 70));
+          if (GmAuth.check(res) && res.statusCode == 200) {
+            final rev = (jsonDecode(res.body) as Map)['list_rev'] as String?;
+            wait = const Duration(seconds: 1);
+            if (rev != null && rev.isNotEmpty && rev != have && !_stopped) {
+              await GmAuth.refresh();
+              await GmProfiles.load();
+              GmRegion.changed.value++;
+              if (await onChange()) {
+                await prefs.setString(_key, rev);
+              } else {
+                wait = const Duration(seconds: 15);
+              }
+            }
+          }
+        } catch (_) {
+          // Hubben svarar inte: försök igen om en stund.
+        }
+      }
+      await Future<void>.delayed(wait);
+    }
+  }
+}

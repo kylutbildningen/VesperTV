@@ -21,6 +21,7 @@ import '../services/playlist_manager.dart';
 import '../services/viewer_profile_service.dart';
 import 'gm_hub.dart';
 import 'gm_play.dart';
+import 'gm_region.dart';
 import 'gm_ui.dart';
 
 class _Section {
@@ -87,11 +88,15 @@ class _GmSportScreenState extends State<GmSportScreen> {
     });
     _reload =
         Timer.periodic(const Duration(minutes: 5), (_) => _load(force: true));
+    GmRegion.changed.addListener(_regionChanged);
     _load();
   }
 
+  void _regionChanged() => _load(force: true);
+
   @override
   void dispose() {
+    GmRegion.changed.removeListener(_regionChanged);
     _tick?.cancel();
     _reload?.cancel();
     _noticeTimer?.cancel();
@@ -131,9 +136,11 @@ class _GmSportScreenState extends State<GmSportScreen> {
       if (!names.contains(e.sport)) names.add(e.sport);
     }
     final picked = _sport < _sports.length ? _sports[_sport] : 'Alla';
-    _sports = ['Alla', ...names];
+    final leagues = widget.ppvOnly ? const <GmLeague>[] : GmRegion.leagues;
+    _sports = ['Alla', for (final l in leagues) l.name, ...names];
     _sport = _sports.indexOf(picked).clamp(0, _sports.length - 1);
     final want = _sport == 0 ? null : _sports[_sport];
+    final league = leagues.where((l) => l.name == want).firstOrNull;
 
     final today = DateTime(now.year, now.month, now.day);
     final soon = now.add(const Duration(hours: 3));
@@ -145,7 +152,9 @@ class _GmSportScreenState extends State<GmSportScreen> {
         broken = <GmSportEvent>[];
     final days = <DateTime, List<GmSportEvent>>{};
     for (final e in all) {
-      if (want != null && e.sport != want) continue;
+      if (league != null ? !league.has(e) : want != null && e.sport != want) {
+        continue;
+      }
       final state = e.stateAt(now);
       if (e.filler) {
         if (state == GmEventState.live) filler.add(e);
@@ -436,7 +445,9 @@ class _GmSportScreenState extends State<GmSportScreen> {
                             ? 'Hämtar sändningar…'
                             : widget.ppvOnly
                                 ? 'Inga PPV-event just nu.'
-                                : 'Inga sändningar att visa.'),
+                                : _sport > 0
+                                    ? 'Inga sändningar i ${_sports[_sport]} de närmaste dagarna.'
+                                    : 'Inga sändningar att visa.'),
                     style: gmStyle(28, color: gmSoft)),
               ),
             for (var r = 0; r < 2 && _sec + r < _sections.length; r++)
@@ -622,7 +633,8 @@ class _GmSportScreenState extends State<GmSportScreen> {
                     true => '✓',
                     false => '✕',
                     null => '○'
-                  }}  ${e.channels[i].name}',
+                  }}  ${e.channels[i].name}'
+                  '${GmRegion.badge(e) == null ? '' : ' · ${e.channels[i].country}'}',
                   switch (e.channels[i].healthy) {
                     true => 'fungerar',
                     false => 'fungerar inte',
@@ -751,9 +763,18 @@ class GmEventCard extends StatelessWidget {
                             bold: replay)
                         : const SizedBox.shrink(),
               ),
-              if (e.ppv)
-                const Positioned(
-                    top: 10, right: 10, child: GmTag('PPV', size: 15)),
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Row(children: [
+                  if (GmRegion.badge(e) case final String land)
+                    GmTag(land, size: 15, bold: true),
+                  if (e.ppv) ...const [
+                    SizedBox(width: 8),
+                    GmTag('PPV', size: 15)
+                  ],
+                ]),
+              ),
               if (state == GmEventState.live)
                 Positioned(
                   left: 0,

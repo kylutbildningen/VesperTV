@@ -23,6 +23,7 @@ import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
 import 'gm_data.dart';
 import 'gm_hub.dart';
+import 'gm_region.dart';
 import 'gm_play.dart';
 import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
@@ -98,6 +99,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
       _epg.addListener(_changed);
       _tick = Timer.periodic(const Duration(seconds: 45), (_) => _local());
       unawaited(_manager.ensureLiveChannelsLoaded().then((_) => _local()));
+      GmRegion.changed.addListener(_regionChanged);
       unawaited(_loadSport());
       _local(notify: false);
     }
@@ -109,6 +111,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
   void dispose() {
     GmVod.closed.removeListener(_load);
     if (widget.home) {
+      GmRegion.changed.removeListener(_regionChanged);
       _manager.removeListener(_changed);
       _epg.removeListener(_changed);
     }
@@ -130,6 +133,11 @@ class _GmVodScreenState extends State<GmVodScreen> {
     _channels = gmChannelsFor(_manager, _epg, GmSection.hem).take(40).toList();
     _arrange();
     if (notify) setState(() {});
+  }
+
+  void _regionChanged() {
+    _local();
+    unawaited(_loadSport());
   }
 
   Future<void> _loadSport() async {
