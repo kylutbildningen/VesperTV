@@ -15,6 +15,7 @@ import 'local_playlist_files.dart';
 import 'm3u_refusal.dart';
 import 'playlist_user_agent.dart';
 import 'sync_profile_match.dart' show syncProfileNameKey;
+import '../l10n/l10n.dart' show L10n;
 import '../utils/adult_groups.dart';
 import '../utils/app_store.dart';
 import '../utils/constants.dart';
@@ -237,7 +238,7 @@ class StorageService {
   String episodeAlertsKey(String viewerId) =>
       _vk(AppConstants.keyEpisodeAlerts, viewerId: viewerId);
 
-  String getLanguage() => _prefs.getString(AppConstants.keyLanguage) ?? 'auto';
+  String getLanguage() => _prefs.getString(AppConstants.keyLanguage) ?? L10n.defaultSetting;
 
   /// Snapshot the old shared colour for existing viewers once. Main's
   /// original key is read only; future profiles start with the default.

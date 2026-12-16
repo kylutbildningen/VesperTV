@@ -12,13 +12,16 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/channel.dart';
 import '../screens/player_screen.dart';
 import '../services/playback_service.dart';
+import '../utils/constants.dart';
 import 'gm_auth.dart';
 import 'gm_hub.dart';
 import 'gm_profiles.dart';
+import 'gm_tracks.dart';
 
 /// Kort i en rad (film eller serie).
 class GmVodCard {
@@ -210,6 +213,29 @@ class GmVodCaps {
   int get displayWidth => (j['displayWidth'] as num?)?.toInt() ?? 0;
   bool get known => j.isNotEmpty;
 
+  /// Flest kanaler i okomprimerat ljud (så går avkodat ljud ut); 0 = okänt.
+  int get pcmChannels => (j['hdmiPcm'] as num?)?.toInt() ?? 0;
+
+  /// Dolby skickas orört till tv:n: kräver Vespers inställning för det.
+  bool get passthrough => j['passthrough'] == true;
+
+  /// Kanalerna som når tv:n eller soundbaren för ett ljudspår, och om Atmos
+  /// finns kvar. Allt som inte skickas orört avkodas i boxen.
+  ({int channels, bool atmos}) sound(String codec, int channels, bool atmos) {
+    final c = codec.toLowerCase();
+    final eac3 = c.contains('eac3') || c.startsWith('ec-3');
+    final ac3 = !eac3 && (c.contains('ac3') || c.startsWith('ac-3'));
+    if (passthrough &&
+        (eac3 && j['hdmiEac3'] == true || ac3 && j['hdmiAc3'] == true)) {
+      return (channels: channels, atmos: atmos && j['hdmiAtmos'] == true);
+    }
+    final most = pcmChannels;
+    return (
+      channels: most > 0 && channels > most ? most : channels,
+      atmos: false
+    );
+  }
+
   String get summary => !known
       ? 'okänt'
       : 'HEVC ${hevc ? (hevc8k ? '8K' : hevc4k ? '4K' : '1080p') : 'nej'}'
@@ -217,7 +243,10 @@ class GmVodCaps {
           'AV1 ${av1 ? (av14k ? '4K' : '1080p') : 'nej'}, '
           'HDR10 ${hdr10 ? 'ja' : 'nej'}, '
           'Dolby Vision ${dolbyVision ? (displayDv ? 'ja' : 'avkodare, inte skärmen') : 'nej'}, '
-          'skärm ${j['displayWidth']}×${j['displayHeight']}';
+          'skärm ${j['displayWidth']}×${j['displayHeight']}, '
+          'HDMI-ljud PCM $pcmChannels kan., AC3 ${j['hdmiAc3'] == true}, '
+          'E-AC3 ${j['hdmiEac3'] == true}, Atmos ${j['hdmiAtmos'] == true}, '
+          'skickas orört $passthrough';
 
   /// Kan boxen spela versionen? [v] är hubbens version (quality, video).
   bool plays(Map<String, dynamic> v) {
@@ -389,26 +418,31 @@ class GmVod {
     }
   }
 
-  static Future<GmVodCaps> caps() async {
+  /// [fresh]: läs om, för ljudutgången och inställningen kan ha ändrats.
+  static Future<GmVodCaps> caps({bool fresh = false}) async {
     final c = _caps;
-    if (c != null) return c;
+    if (c != null && !fresh) return c;
     Map<Object?, Object?> j = const {};
     try {
       j = await _channel.invokeMapMethod<Object?, Object?>('caps') ?? const {};
+      final prefs = await SharedPreferences.getInstance();
+      j = {
+        ...j,
+        'passthrough': prefs.getBool(AppConstants.keyAudioPassthrough) ?? false,
+      };
     } catch (_) {}
     final caps = _caps = GmVodCaps(j);
-    debugPrint('GM VOD: boxen klarar ${caps.summary}');
+    if (c?.summary != caps.summary) {
+      debugPrint('GM VOD: boxen klarar ${caps.summary}');
+    }
     return caps;
   }
 
-  /// Bästa versionen boxen kan spela (versionerna kommer bäst först).
+  /// Versionen som är förvald, se [gmRankVersions].
   static Map<String, dynamic>? best(
       List<Map<String, dynamic>> versions, GmVodCaps caps) {
-    if (versions.isEmpty) return null;
-    for (final v in versions) {
-      if (caps.plays(v)) return v;
-    }
-    return versions.last;
+    final r = gmRankVersions(versions, caps, GmProfiles.lang);
+    return r.isEmpty ? versions.lastOrNull : r.first.version;
   }
 
   // ---------- Uppspelning ----------

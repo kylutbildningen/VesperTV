@@ -183,6 +183,84 @@ int gmPickSub(List<GmTrackInfo> subs, GmLang want, String audio,
   return subs.indexWhere((s) => s.isDefault);
 }
 
+// ---------- Förvald version ----------
+
+/// Versionerna som boxen kan spela, den som ska förväljas först, och varför:
+///   1. profilens språk: ljudet i första eller andra hand, sedan undertexten
+///      om profilen vill ha text
+///   2. 4K, sedan 1080p, sedan resten
+///   3. bästa ljudet som når tv:n ([GmVodCaps.sound])
+///   4. snabbast start: färre undertextspår (indexet läses före bilden), sedan
+///      lägre bithastighet
+/// En version som hubben inte läst kan inte bedömas på språk och ljud och
+/// hamnar efter de lästa. Vid helt lika gäller hubbens ordning.
+List<({Map<String, dynamic> version, String why})> gmRankVersions(
+    List<Map<String, dynamic>> versions, GmVodCaps caps, GmLang want) {
+  final out = <({Map<String, dynamic> version, List<int> key, String why})>[];
+  for (final v in versions) {
+    if (!caps.plays(v)) continue;
+    int n(Object? x) => (x as num?)?.toInt() ?? 0;
+    final audios = [for (final a in v['audios'] as List? ?? const []) a as Map];
+    final subs = [for (final s in v['subs'] as List? ?? const []) s as Map];
+    final video = v['video'] as Map?;
+    // Samma spår som spelaren väljer vid start.
+    final i = gmPickAudio([for (final a in audios) '${a['lang'] ?? ''}'], want);
+    final track = i >= 0
+        ? audios[i]
+        : audios.where((a) => a['default'] == true).firstOrNull ??
+            audios.firstOrNull;
+    final lang = gmLangCode(track?['lang'] as String?);
+    final audio = want.audio.isEmpty || lang == want.audio
+        ? 3
+        : want.audio2.isEmpty || lang == want.audio2
+            ? 2
+            : lang.isEmpty
+                ? 1
+                : 0;
+    var text = 2;
+    if (want.sub != 'off' && !(want.sub == 'auto' && lang == 'sv')) {
+      final has = {for (final s in subs) gmLangCode(s['lang'] as String?)};
+      text = has.contains(want.sub == 'auto' ? 'sv' : want.sub)
+          ? 2
+          : want.sub2.isNotEmpty && has.contains(want.sub2)
+              ? 1
+              : 0;
+    }
+    final q = '${v['quality'] ?? ''}';
+    final res = video == null
+        ? (q.startsWith('4K') || q == '8K' ? '4K' : '1080p')
+        : gmResolution(n(video['width']), n(video['height']));
+    final s = caps.sound('${track?['codec'] ?? ''}', n(track?['channels']),
+        track?['atmos'] == true);
+    out.add((
+      version: v,
+      key: [
+        video == null ? 0 : 1,
+        audio,
+        text,
+        res == '4K' || res == '8K' ? 2 : (res == '1080p' ? 1 : 0),
+        s.channels * 2 + (s.atmos ? 1 : 0),
+        -subs.length,
+        -n(v['kbps']),
+      ],
+      why: video == null
+          ? '$res, inte läst'
+          : '$res, ljud ${lang.isEmpty ? '?' : lang} '
+              '${s.atmos ? 'Atmos' : gmChannels(s.channels)} ut, text '
+              '${const ['saknas', 'andra hand', 'ok'][text]}, '
+              '${subs.length} textspår, ${n(v['kbps'])} kbit/s'
+    ));
+  }
+  final order = [for (var i = 0; i < out.length; i++) i]..sort((a, b) {
+      for (var k = 0; k < out[a].key.length; k++) {
+        final d = out[b].key[k] - out[a].key[k];
+        if (d != 0) return d;
+      }
+      return a - b;
+    });
+  return [for (final i in order) (version: out[i].version, why: out[i].why)];
+}
+
 // ---------- Märken ----------
 
 /// Upplösning efter bredden: en film i 2,40:1 är 3840×1600 men ändå 4K.
@@ -282,12 +360,15 @@ List<String> gmPlayingBadges(Map<Object?, Object?> stats, GmVodCaps caps,
   final atmos =
       DataPoolCard.isAtmos(codec) || DataPoolCard.isAtmos(s('audioMime'));
   final ch = gmChannels(n('audioChannels'));
-  final out = n('outChannels');
   final pcm = stats['outPcm'] != false;
+  // Avkodat ljud mixas ner till det HDMI-utgången tar emot.
+  final most = pcm ? caps.pcmChannels : 0;
+  final played = n('outChannels') > 0 ? n('outChannels') : n('audioChannels');
+  final out = most > 0 && played > most ? most : played;
   // Atmos finns bara kvar när ljudet skickas orört till en förstärkare.
   final sound = atmos
-      ? (pcm
-          ? 'Atmos → ${gmChannels(out > 0 ? out : n('audioChannels'))}'
+      ? (pcm || caps.j['hdmiAtmos'] == false
+          ? 'Atmos → ${gmChannels(out)}'
           : 'Atmos')
       : out > 0 && pcm && out < n('audioChannels')
           ? '$ch → ${gmChannels(out)}'
@@ -304,6 +385,16 @@ List<String> gmPlayingBadges(Map<Object?, Object?> stats, GmVodCaps caps,
     if (sub != null) 'Text: $sub',
     service,
   ].where((x) => x.isNotEmpty).toList();
+}
+
+/// Hur ljudet lämnar boxen: orört Dolby eller avkodat. Tomt = inte startat.
+String gmSoundOut(Map<Object?, Object?> stats, GmVodCaps caps) {
+  if (stats['outPcm'] == null) return '';
+  if (stats['outPcm'] == false) return 'Skickas orört till tv:n';
+  final ch = (stats['outChannels'] as num?)?.toInt() ?? 0;
+  final most = caps.pcmChannels;
+  final out = gmChannels(most > 0 && ch > most ? most : ch);
+  return ['Avkodas i boxen', out].where((x) => x.isNotEmpty).join(' · ');
 }
 
 /// Märkena för en version innan den startas, ur filhuvudet som hubben läst.
@@ -450,6 +541,8 @@ List<(String, String)> gmInfoRows(
               ? 'bufferten är full'
               : gmRate(kbps)
     ),
+    if (gmSoundOut(stats, caps) case final out when out.isNotEmpty)
+      ('Ljud ut', out),
     ('Buffert', '${(n('bufferedMs') / 1000).round()} s'),
     (
       'Tappade bildrutor',

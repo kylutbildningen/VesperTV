@@ -13,6 +13,7 @@ import 'pl.dart';
 import 'pt.dart';
 import 'sv.dart';
 import 'uk.dart';
+import '../utils/alpha_build.dart' show kGmBuild;
 import '../utils/app_store.dart' show kAppStoreBinary;
 
 /// App-wide UI language. English strings in the code are the keys
@@ -33,6 +34,9 @@ class L10n {
 
   /// The setting: 'auto' (follow the device) or a language code.
   static String setting = 'auto';
+
+  /// Used until the viewer picks a language. Vesper GM starts in Swedish.
+  static const defaultSetting = kGmBuild ? 'sv' : 'auto';
 
   /// The resolved language actually in use: 'en', 'fr', 'es', 'it', 'el', 'de',
   /// 'pl', 'uk', 'sv' or 'pt' (European Portuguese; a Brazilian device gets it too).

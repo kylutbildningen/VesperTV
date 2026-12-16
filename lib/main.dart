@@ -270,10 +270,10 @@ Future<void> _main() async {
       final p = DesktopMiniPlayer.instance.player;
       return p != null && p.state.playing && !AppleTvRenderSize.isCovered(p);
     };
-    await L10n.apply(prefs.getString(AppConstants.keyLanguage) ?? 'auto');
+    await L10n.apply(prefs.getString(AppConstants.keyLanguage) ?? L10n.defaultSetting);
     await SplashGreeting.pickNext(prefs);
   } catch (_) {
-    await L10n.apply('auto');
+    await L10n.apply(L10n.defaultSetting);
   }
   await _configureImageCache();
   // See persistent_image_cache.dart's doc comment — the package default

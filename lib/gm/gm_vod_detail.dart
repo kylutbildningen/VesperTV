@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'gm_profiles.dart';
 import 'gm_tracks.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
@@ -86,7 +87,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   Future<void> _load({bool first = false}) async {
     try {
-      final caps = await GmVod.caps();
+      final caps = await GmVod.caps(fresh: true);
       final d = await GmVod.title(widget.card.id);
       if (!mounted) return;
       setState(() {
@@ -136,6 +137,10 @@ class _GmVodDetailState extends State<GmVodDetail> {
                 ? v.where((x) => x['id'] == keep).firstOrNull
                 : null) ??
             GmVod.best(v, _caps);
+        for (final r in gmRankVersions(v, _caps, GmProfiles.lang)) {
+          debugPrint('GM VOD: förval ${widget.card.id}: '
+              '${_versionName(r.version)} · ${r.why}');
+        }
         _verIndex = _verIndex.clamp(0, v.length - 1);
       });
     } catch (_) {}

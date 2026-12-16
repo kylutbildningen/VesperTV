@@ -86,6 +86,83 @@ void main() {
         '4K → 1080p');
   });
 
+  test('märken: avkodat ljud blir högst det HDMI tar emot', () {
+    const stats = {
+      'audioMime': 'audio/eac3-joc',
+      'audioChannels': 6,
+      'outPcm': true,
+      'outChannels': 6,
+    };
+    const caps = GmVodCaps({'hdmiPcm': 2, 'hdmiAtmos': false});
+    expect(gmPlayingBadges(stats, caps), ['Atmos → Stereo E-AC3']);
+    expect(gmPlayingBadges({...stats, 'outPcm': false}, caps),
+        ['Atmos → 5.1 E-AC3']);
+  });
+
+  group('förvald version', () {
+    Map<String, dynamic> v(String id, int width, String codec,
+            {int ch = 6,
+            bool atmos = false,
+            String lang = 'eng',
+            List<String> subs = const ['swe'],
+            int kbps = 5000}) =>
+        {
+          'id': id,
+          'quality': width > 1920 ? '4K' : 'HD',
+          'video': {'codec': 'hevc', 'width': width, 'height': 800, 'hdr': ''},
+          'audios': [
+            {'codec': codec, 'channels': ch, 'atmos': atmos, 'lang': lang}
+          ],
+          'subs': [
+            for (final s in subs) {'lang': s}
+          ],
+          'kbps': kbps,
+        };
+    const box = {
+      'hevc': true, 'hevc4k': true, 'hdmiPcm': 2, 'hdmiAc3': true, //
+      'hdmiEac3': true, 'hdmiAtmos': false
+    };
+    const pcm = GmVodCaps(box);
+    const dolby = GmVodCaps({...box, 'passthrough': true});
+    const martin = GmLang(sub: 'auto');
+    String first(List<Map<String, dynamic>> l, GmVodCaps c, GmLang w) =>
+        '${gmRankVersions(l, c, w).first.version['id']}';
+
+    test('språket går före upplösningen', () {
+      final l = [
+        v('4k', 3840, 'eac3', subs: ['dan']),
+        v('hd', 1920, 'aac', ch: 2)
+      ];
+      expect(first(l, pcm, martin), 'hd');
+      expect(first(l, pcm, const GmLang()), '4k');
+      expect(
+          first(
+              [l[0], v('sv', 1920, 'aac', lang: 'swe', subs: [])], pcm, martin),
+          'sv');
+    });
+
+    test('4K före 1080p, sedan ljudet, sedan starten', () {
+      final top = v('top', 3840, 'eac3',
+          atmos: true, subs: ['swe', for (var i = 0; i < 38; i++) 'dan']);
+      final nord = v('nord', 3840, 'aac');
+      final hd = v('hd', 1920, 'eac3');
+      // Allt blir stereo: färre textspår avgör. Orört Dolby: 5.1 avgör.
+      expect(first([hd, top, nord], pcm, martin), 'nord');
+      expect(first([hd, nord, top], dolby, martin), 'top');
+      // Atmos räknas som 5.1 när tv:n inte tar emot det.
+      expect(first([top, v('51', 3840, 'eac3')], dolby, martin), '51');
+    });
+
+    test('en oläst version kommer efter de lästa', () {
+      final l = [
+        <String, dynamic>{'id': 'x', 'quality': '4K'},
+        v('hd', 1920, 'aac')
+      ];
+      expect(first(l, pcm, martin), 'hd');
+      expect(first([l[0]], pcm, martin), 'x');
+    });
+  });
+
   test('märken per version ur hubbens uppgifter', () {
     final v = {
       'video': {'codec': 'h264', 'width': 1920, 'height': 800, 'hdr': ''},
@@ -106,5 +183,14 @@ void main() {
       'Text: Svenska +1', '4,2 Mbit/s', '4,6 GB'
     ]);
     expect(gmVersionBadges({'quality': 'HD'}, const GmVodCaps({})), isEmpty);
+  });
+
+  test('Info säger hur ljudet lämnar boxen', () {
+    const caps = GmVodCaps({'hdmiPcm': 2});
+    expect(gmSoundOut({}, caps), '');
+    expect(gmSoundOut({'outPcm': false, 'outChannels': 6}, caps),
+        'Skickas orört till tv:n');
+    expect(gmSoundOut({'outPcm': true, 'outChannels': 6}, caps),
+        'Avkodas i boxen · Stereo');
   });
 }

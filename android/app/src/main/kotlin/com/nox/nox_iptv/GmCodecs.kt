@@ -2,6 +2,10 @@
 package com.nox.nox_iptv
 
 import android.app.Activity
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
@@ -33,6 +37,30 @@ class GmCodecs(private val activity: Activity) {
     private fun size(caps: List<MediaCodecInfo.CodecCapabilities>, w: Int, h: Int) =
         caps.any { it.videoCapabilities?.isSizeSupported(w, h) == true }
 
+    /** Vad HDMI-utgången tar emot: Dolby orört, och hur många kanaler okomprimerat ljud får ha. */
+    private fun sound(): Map<String, Any> {
+        val am = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val hdmi = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter {
+            it.type == AudioDeviceInfo.TYPE_HDMI || it.type == AudioDeviceInfo.TYPE_HDMI_ARC ||
+                it.type == AudioDeviceInfo.TYPE_HDMI_EARC
+        }
+        if (hdmi.isEmpty()) return emptyMap()
+        val enc = hdmi.flatMap { it.encodings.toList() }.toSet()
+        var pcm = 2
+        if (Build.VERSION.SDK_INT >= 31) {
+            for (p in hdmi.flatMap { it.audioProfiles }) {
+                if (p.format != AudioFormat.ENCODING_PCM_16BIT) continue
+                pcm = maxOf(pcm, p.channelMasks.maxOfOrNull { Integer.bitCount(it) } ?: 0)
+            }
+        }
+        return mapOf(
+            "hdmiAc3" to (AudioFormat.ENCODING_AC3 in enc),
+            "hdmiEac3" to (AudioFormat.ENCODING_E_AC3 in enc),
+            "hdmiAtmos" to (AudioFormat.ENCODING_E_AC3_JOC in enc),
+            "hdmiPcm" to pcm,
+        )
+    }
+
     private fun caps(): Map<String, Any> {
         val hevc = decoders("video/hevc")
         val av1 = decoders("video/av01")
@@ -62,6 +90,6 @@ class GmCodecs(private val activity: Activity) {
             "hlg" to hdr.contains(Display.HdrCapabilities.HDR_TYPE_HLG),
             "displayWidth" to (mode?.physicalWidth ?: 0),
             "displayHeight" to (mode?.physicalHeight ?: 0),
-        )
+        ) + (runCatching { sound() }.getOrNull() ?: emptyMap())
     }
 }
