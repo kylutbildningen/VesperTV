@@ -180,6 +180,9 @@ class GmNowItem {
   final Channel channel;
   final EpgProgram? program;
   final bool live;
+
+  /// Samma kort efter en omläsning.
+  Object get key => (channel.id, program?.start);
 }
 
 /// Radens rubrik för avdelningen.

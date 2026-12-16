@@ -39,6 +39,10 @@ class _Section {
   final List<GmVodCard> vod;
   bool get isVod => vod.isNotEmpty;
   int get length => isVod ? vod.length : items.length;
+  List<Object> get keys => [
+        for (final i in items) channels ? i.channel.id : i.key,
+        for (final v in vod) '$v'
+      ];
 
   /// Raden med kanalkort (Barnkanaler).
   final bool channels;
@@ -144,6 +148,8 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
         a.program!.start.compareTo(b.program!.start);
     soon.sort(byStart);
     later.sort(byStart);
+    final old = {for (final s in _sections) s.title: s.keys};
+    final here = _sections.isEmpty ? null : _sections[_sec].title;
     _sections = [
       if (live.isNotEmpty) _Section('Pågår nu', live),
       if (soon.isNotEmpty) _Section('Startar snart', soon.take(40).toList()),
@@ -159,11 +165,19 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
       for (final r in _vodRows)
         if (!r.isServices) _Section(r.title, const [], vod: r.cards),
     ];
+    final sec = _sections.indexWhere((s) => s.title == here);
+    if (sec >= 0) _sec = sec;
     if (_sec >= _sections.length) {
       _sec = _sections.isEmpty ? 0 : _sections.length - 1;
     }
     for (final s in _sections) {
-      final i = (_index[s.title] ?? 0).clamp(0, s.length - 1);
+      var i = (_index[s.title] ?? 0).clamp(0, s.length - 1);
+      final before = old[s.title];
+      if (before != null && (i > 0 || _zone == _Zone.rows && s.title == here)) {
+        final k = gmKeep(before, _index[s.title] ?? 0, s.keys);
+        i = k.at;
+        _first[s.title] = (_first[s.title] ?? 0) + k.shift;
+      }
       _index[s.title] = i;
       _show(s, i);
     }

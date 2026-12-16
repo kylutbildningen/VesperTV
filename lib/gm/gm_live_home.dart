@@ -94,6 +94,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
     GuideKey.register(this);
     _manager = context.read<PlaylistManager>();
     _epg = context.read<EpgService>();
+    _playback = context.read<PlaybackService>();
+    _playback.addListener(_playbackChanged);
     _manager.addListener(_changed);
     _epg.addListener(_changed);
     _epg.guideRowsLoaded.addListener(_changed);
@@ -133,21 +135,37 @@ class _GmLiveHomeState extends State<GmLiveHome>
 
   Timer? _listTimer;
   var _listBusy = false;
-  late final _signal = GmListSignal(_listsChanged);
+  late final PlaybackService _playback;
+  late final _signal = GmListSignal(_listsChanged, busy: () => _playing);
 
-  /// Hubben säger att kontots listor har ändrats: livekanalerna och guiden
-  /// hämtas om direkt (filmkatalogen rörs inte), dock inte medan något spelas.
+  bool get _playing => _playback.currentChannel != null;
+
+  /// Listan kan ha väntat på att uppspelningen tar slut.
+  void _playbackChanged() {
+    if (_signal.pending && !_playing) _signal.wake();
+  }
+
+  Set<String> get _guideIds =>
+      {for (final c in _manager.visibleChannels(category: 'tv')) c.epgId};
+
+  /// Hubben säger att kanallistan har ändrats: livekanalerna hämtas om direkt
+  /// (filmkatalogen rörs inte), guiden bara när det kommit nya kanaler.
   Future<bool> _listsChanged() async {
-    if (!mounted || !await _refreshList(force: true)) return false;
-    if (mounted) unawaited(_epg.refreshOnce(_manager.epgSources()));
+    await _manager.ensureLiveChannelsLoaded();
+    if (!mounted) return false;
+    final before = _guideIds;
+    if (!await _refreshList(force: true)) return false;
+    if (mounted && !before.containsAll(_guideIds)) {
+      unawaited(_epg.refreshOnce(_manager.epgSources()));
+    }
     return true;
   }
 
-  /// Hubbens lista ändras (PPV-kanaler, grupper): hämta om den i bakgrunden
-  /// om det gått mer än tre timmar, och inte medan något spelas.
+  /// Hämtar om livekanalerna, inte medan något spelas. Hubbens signal gör det
+  /// när listan ändras ([force]); timern är reserv efter tre timmar.
   Future<bool> _refreshList({bool force = false}) async {
     if (!mounted || _listBusy) return false;
-    if (context.read<PlaybackService>().currentChannel != null) return false;
+    if (_playing) return false;
     final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now().millisecondsSinceEpoch;
     final last = prefs.getInt('gm_list_refreshed_v3') ?? 0;
@@ -171,6 +189,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
   void dispose() {
     if (GmHome.current == this) GmHome.current = null;
     _signal.stop();
+    _playback.removeListener(_playbackChanged);
     GmRegion.changed.removeListener(_regionChanged);
     GuideKey.unregister(this);
     _manager.removeListener(_changed);
@@ -187,6 +206,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
     super.dispose();
   }
 
+  /// Nästa omläsning gäller en annan lista: börja från första kortet.
+  var _restart = false;
   var _region = GmRegion.current;
 
   /// Nytt land, kanske valt i den andra appen: börja om från första kanalen.
@@ -196,6 +217,9 @@ class _GmLiveHomeState extends State<GmLiveHome>
       _region = GmRegion.current;
       _heroTimer?.cancel();
       _chanIndex = _popIndex = 0;
+      _restart = true;
+      _chanWin.show(0);
+      _popWin.show(0);
       _heroImage = null;
     }
     _changed();
@@ -212,6 +236,24 @@ class _GmLiveHomeState extends State<GmLiveHome>
     if (!mounted) return;
     final channels = gmChannelsFor(_manager, _epg, _section);
     final popular = gmSpotlight(_manager, _epg, _section);
+    final was = _focusedChannel?.id;
+    if (_restart || !_touched) {
+      _restart = false;
+    } else {
+      // Listan är omläst: markeringen följer kanalen, inte platsen i raden.
+      if (_chanIndex > 0 || _zone == _Zone.channels) {
+        final k = gmKeep([for (final c in _channels) c.id], _chanIndex,
+            [for (final c in channels) c.id]);
+        _chanIndex = k.at;
+        if (k.shift != 0) _chanWin.follow(k.at, k.shift);
+      }
+      if (_popIndex > 0 || _zone == _Zone.popular) {
+        final k = gmKeep([for (final p in _popular) p.key], _popIndex,
+            [for (final p in popular) p.key]);
+        _popIndex = k.at;
+        if (k.shift != 0) _popWin.follow(k.at, k.shift);
+      }
+    }
     _channels = channels;
     _popular = popular;
     _hasPlaylists = _manager.profiles.isNotEmpty;
@@ -230,6 +272,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
     } else if (_zone == _Zone.popular && popular.isEmpty) {
       _zone = channels.isEmpty ? _Zone.rail : _Zone.channels;
     }
+    if (was != null && was != _focusedChannel?.id) _heroImage = null;
     _heroImage ??= _focusedProgram?.extra?.image;
     if (notify) setState(() {});
   }
@@ -347,6 +390,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
     _popIndex = 0;
     _chanWin.first = 0;
     _popWin.first = 0;
+    _restart = true;
     _recompute(notify: false);
   }
 
@@ -427,6 +471,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
         _popIndex = 0;
         _chanWin.first = 0;
         _popWin.first = 0;
+        _restart = true;
         _recompute(notify: false);
         _zone = _channels.isNotEmpty ? _Zone.channels : _Zone.rail;
         if (_channels.isEmpty) {

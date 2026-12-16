@@ -130,12 +130,28 @@ class _GmVodScreenState extends State<GmVodScreen> {
   /// Kanalkorten till raden Pågår nu på TV.
   void _local({bool notify = true}) {
     if (!mounted) return;
-    _channels = gmChannelsFor(_manager, _epg, GmSection.hem).take(40).toList();
+    final channels =
+        gmChannelsFor(_manager, _epg, GmSection.hem).take(40).toList();
+    _keep('tv', [for (final c in _channels) c.id],
+        [for (final c in channels) c.id]);
+    _channels = channels;
     _arrange();
     if (notify) setState(() {});
   }
 
+  /// En omläst rad: markeringen följer kortet, inte platsen i raden.
+  void _keep(String row, List<Object> before, List<Object> after) {
+    final at = _index[row] ?? 0;
+    if (at == 0 && (_zone != _Zone.rows || _row?.id != row)) return;
+    final k = gmKeep(before, at, after);
+    _index[row] = k.at;
+    _first[row] = (_first[row] ?? 0) + k.shift;
+  }
+
   void _regionChanged() {
+    _index.remove('tv');
+    _first.remove('tv');
+    _channels = const [];
     _local();
     unawaited(_loadSport());
   }
@@ -154,7 +170,10 @@ class _GmVodScreenState extends State<GmVodScreen> {
               e.start.isBefore(end))
             e
       ]..sort((a, b) => a.start.compareTo(b.start));
-      _events = events.take(24).toList();
+      final next = events.take(24).toList();
+      _keep('sport', [for (final e in _events) (e.title, e.start)],
+          [for (final e in next) (e.title, e.start)]);
+      _events = next;
       _arrange();
       setState(() {});
     } catch (_) {}

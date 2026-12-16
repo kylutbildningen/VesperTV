@@ -10,11 +10,14 @@
 //
 //   GmListSignal väntar på hubbens besked (/enhet/signal) om att kontots listor
 //   eller profiler har ändrats, till exempel i Moonfin GM. Live-start hämtar då
-//   om kanallistan, och profilen läses om.
+//   om kanallistan, och profilen läses om. Hubbens list_rev är kontots del och
+//   ett versionsnummer per lista ("5d1575a77d4f-12.3"): numret ökar när kanaler,
+//   logotyper eller kategorier ändras.
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/channel.dart';
@@ -169,80 +172,107 @@ class GmRegionTabs extends StatelessWidget {
 /// Väntar på hubbens besked om ändrade listor och profiler medan appen visas.
 /// Profilen läses också om varje gång appen kommer tillbaka i förgrunden.
 class GmListSignal {
-  GmListSignal(this.onChange);
+  GmListSignal(this.onChange, {required this.busy});
 
-  /// Hämtar om kanallistan. false = gick inte nu (något spelas), försök igen.
+  /// Hämtar om kanallistan. false = gick inte nu, försök igen.
   final Future<bool> Function() onChange;
+
+  /// Något spelas: listan får vänta tills [wake] anropas.
+  final bool Function() busy;
 
   static const _key = 'gm_list_rev';
   var _stopped = false;
   var _profileRev = '';
-  Completer<void>? _pause;
+
+  /// Hubbens nya version, som listan inte är hämtad för än.
+  String? _pending;
+  var _woken = Completer<void>();
   AppLifecycleListener? _life;
+
+  bool get pending => _pending != null;
 
   void stop() {
     _stopped = true;
     _life?.dispose();
-    _wake();
+    wake();
   }
 
-  void _wake() {
-    final p = _pause;
-    if (p != null && !p.isCompleted) p.complete();
+  /// Avbryter väntan och frågar hubben direkt.
+  void wake() {
+    if (!_woken.isCompleted) _woken.complete();
   }
 
   void _resumed() {
     if (GmHub.enabled && GmAuth.signedIn) unawaited(GmProfiles.reload());
-    _wake();
+    wake();
   }
+
+  static String _accountPart(String rev) => rev.split('-').first;
 
   Future<void> run() async {
     _life = AppLifecycleListener(onResume: _resumed);
     final prefs = await SharedPreferences.getInstance();
     while (!_stopped) {
+      if (_woken.isCompleted) _woken = Completer<void>();
+      final woken = _woken.future;
       final life = WidgetsBinding.instance.lifecycleState;
       var wait = const Duration(seconds: 20);
       if (GmHub.enabled &&
           GmAuth.signedIn &&
           (life == null || life == AppLifecycleState.resumed)) {
         try {
-          final have = prefs.getString(_key) ?? '';
-          final res = await gmHttp
-              .get(Uri.parse('${await GmHub.base()}/enhet/signal'
-                  '?rev=$have&profil=$_profileRev'))
-              .timeout(const Duration(seconds: 70));
-          if (GmAuth.check(res) && res.statusCode == 200 && !_stopped) {
-            final j = jsonDecode(res.body) as Map;
-            wait = const Duration(seconds: 1);
-            final profile = j['profile_rev'] as String? ?? '';
-            if (profile != _profileRev) {
-              if (await GmProfiles.reload()) {
-                _profileRev = profile;
-                GmProfiles.changed.value++;
-                debugPrint('GM: profilerna lästa, region ${GmRegion.choice}');
-              } else {
-                wait = const Duration(seconds: 5);
-              }
-            }
-            final rev = j['list_rev'] as String? ?? '';
-            if (rev.isNotEmpty && rev != have && !_stopped) {
-              await GmAuth.refresh();
-              await GmProfiles.load();
-              GmRegion.changed.value++;
-              if (await onChange()) {
-                await prefs.setString(_key, rev);
-              } else {
-                wait = const Duration(seconds: 15);
-              }
-            }
-          }
+          wait = await _round(prefs, woken);
         } catch (_) {
           // Hubben svarar inte: försök igen om en stund.
         }
       }
       if (_stopped) return;
-      final pause = _pause = Completer<void>();
-      await pause.future.timeout(wait, onTimeout: () {});
+      await woken.timeout(wait, onTimeout: () {});
     }
+  }
+
+  /// Ett varv: hämta listan om den väntar, fråga sedan hubben efter nytt.
+  /// Svarar med pausen till nästa varv.
+  Future<Duration> _round(SharedPreferences prefs, Future<void> woken) async {
+    final want = _pending;
+    if (want != null && !busy()) {
+      if (!await onChange()) return const Duration(seconds: 10);
+      await prefs.setString(_key, want);
+      _pending = null;
+      debugPrint('GM: kanallistan är version $want');
+    }
+    final have = _pending ?? prefs.getString(_key) ?? '';
+    // En väntan som legat i bakgrunden kan vara död: wake() överger den.
+    final res = await Future.any<http.Response?>([
+      gmHttp
+          .get(Uri.parse('${await GmHub.base()}/enhet/signal'
+              '?rev=$have&profil=$_profileRev'))
+          .timeout(const Duration(seconds: 70)),
+      woken.then((_) => null),
+    ]);
+    if (res == null || _stopped) return Duration.zero;
+    if (!GmAuth.check(res) || res.statusCode != 200) {
+      return const Duration(seconds: 20);
+    }
+    final j = jsonDecode(res.body) as Map;
+    final rev = j['list_rev'] as String? ?? '';
+    if (rev.isNotEmpty && rev != have) {
+      if (_accountPart(rev) != _accountPart(have)) {
+        await GmAuth.refresh();
+        await GmProfiles.load();
+        GmRegion.changed.value++;
+      }
+      _pending = rev;
+    }
+    final profile = j['profile_rev'] as String? ?? '';
+    if (profile != _profileRev) {
+      if (!await GmProfiles.reload()) return const Duration(seconds: 5);
+      _profileRev = profile;
+      GmProfiles.changed.value++;
+      debugPrint('GM: profilerna lästa, region ${GmRegion.choice}');
+    }
+    return _pending != null && !busy()
+        ? Duration.zero
+        : const Duration(seconds: 1);
   }
 }

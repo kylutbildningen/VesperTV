@@ -610,6 +610,25 @@ const gmNowBlue = Color(0xFF1E6BC0);
 const gmFuture = Color(0xFF174E8C);
 const gmInk = Color(0xFF0A1420);
 
+/// Var markeringen hör hemma när en rad har lästs om: på samma kort som förut,
+/// annars på närmaste kort som finns kvar. [shift] är hur långt kortet flyttat.
+({int at, int shift}) gmKeep(List<Object> before, int at, List<Object> after) {
+  final last = after.isEmpty ? 0 : after.length - 1;
+  if (at < 0 || at >= before.length || after.isEmpty) {
+    return (at: at.clamp(0, last), shift: 0);
+  }
+  final where = {for (final (i, k) in after.indexed) k: i};
+  for (var i = at; i < before.length; i++) {
+    final to = where[before[i]];
+    if (to != null) return (at: to, shift: to - at);
+  }
+  for (var i = at - 1; i >= 0; i--) {
+    final to = where[before[i]];
+    if (to != null) return (at: to, shift: to - at);
+  }
+  return (at: at.clamp(0, last), shift: 0);
+}
+
 /// En vågrät rad som rullar så lite som möjligt: markeringen flyttas kort för
 /// kort och raden rullar först när markeringen når kanten. Kontrollen och
 /// läget behålls när data uppdateras.
@@ -630,6 +649,13 @@ class GmRowWindow {
     if (first < 0) first = 0;
     _apply();
     WidgetsBinding.instance.addPostFrameCallback((_) => _apply());
+  }
+
+  /// Raden har fått [shift] fler (eller färre) kort före det markerade: det
+  /// står kvar på samma plats på skärmen.
+  void follow(int index, int shift) {
+    first += shift;
+    show(index);
   }
 
   void _apply() {

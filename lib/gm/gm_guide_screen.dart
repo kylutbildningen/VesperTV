@@ -122,10 +122,12 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     if (_refresh?.isActive ?? false) return;
     _refresh = Timer(const Duration(milliseconds: 400), () {
       if (!mounted) return;
-      final id = _channel?.id;
+      final before = [for (final c in _channels) c.id];
+      final row = _row;
       _loadChannels();
-      final i = id == null ? -1 : _channels.indexWhere((c) => c.id == id);
-      if (i >= 0) _row = i;
+      final k = gmKeep(before, row, [for (final c in _channels) c.id]);
+      _row = k.at;
+      _top += k.shift;
       _showRow();
       setState(() {});
     });
