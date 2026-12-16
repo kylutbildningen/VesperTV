@@ -58,6 +58,10 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
   FrameRateProbe frameRateProbe = new FrameRateProbe();
   // VesperTV patch: Multiview's frame saver; texture players only (StatsBridge).
   @Nullable public FrameThinning frameThinning;
+
+  // Vesper GM: the sound as the box gets it (StatsBridge outPcm / outChannels); 0 = not started.
+  volatile int outEncoding;
+  volatile int outChannelConfig;
   private final boolean nativePassthrough;
   private final boolean effectivePassthrough;
 
@@ -114,6 +118,11 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
           @Override public void onPlayWhenReadyChanged(EventTime time, boolean ready, int reason) {
             vodTrace.onPlayWhenReadyChanged(time, ready, reason);
           }
+          @Override public void onAudioTrackInitialized(EventTime time,
+              androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig config) {
+            outEncoding = config.encoding;
+            outChannelConfig = config.channelConfig;
+          }
           @Override public void onAudioUnderrun(EventTime time, int bytes, long bufferMs, long elapsedMs) {
             vodTrace.onAudioUnderrun(time, bytes, bufferMs, elapsedMs);
           }
@@ -155,7 +164,27 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
     // Bind before prepare, so 4K does not start on a placeholder output and
     // then switch to the real SurfaceView after Dart receives initialized.
     if (nativeSurfaceHolder != null) exoPlayer.setVideoSurfaceHolder(nativeSurfaceHolder);
-    exoPlayer.setMediaItem(mediaItem);
+    // Vesper GM: a resumed film opens at its place instead of showing the start and then seeking.
+    if (mediaItem.localConfiguration != null && mediaItem.localConfiguration.tag instanceof Long) {
+      long start = (Long) mediaItem.localConfiguration.tag;
+      exoPlayer.setMediaItem(mediaItem, start);
+      // Once the file's index is read: begin at the key frame before it. Decoding on to the exact
+      // frame with a still screen took 0.5-1.6 s on the Google TV Streamer.
+      exoPlayer.addListener(
+          new Player.Listener() {
+            @Override
+            public void onTracksChanged(@NonNull androidx.media3.common.Tracks tracks) {
+              if (tracks.isEmpty()) return;
+              exoPlayer.removeListener(this);
+              exoPlayer.setSeekParameters(
+                  androidx.media3.exoplayer.SeekParameters.PREVIOUS_SYNC);
+              exoPlayer.seekTo(start);
+              exoPlayer.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT);
+            }
+          });
+    } else {
+      exoPlayer.setMediaItem(mediaItem);
+    }
     exoPlayer.prepare();
     exoPlayerEventListener = createExoPlayerEventListener(exoPlayer, surfaceProducer);
     exoPlayer.addListener(exoPlayerEventListener);

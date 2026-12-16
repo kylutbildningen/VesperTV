@@ -8,6 +8,7 @@
 //   Pil ner: kanalraden längst ned, höger/vänster bläddrar, OK byter kanal.
 //   Pil upp: kanalens tablå som stora kort, höger/vänster bläddrar i tiden,
 //   OK på pågående = börja om, på sänt = catch-up, på kommande = starttid.
+//   OK en gång till på bannern: Info (ström, buffert, källa).
 //   Bakåt stänger överlägget steg för steg och lämnar sedan spelaren (då
 //   stoppas uppspelningen, se PlayerScreen.dispose).
 //
@@ -24,9 +25,11 @@ import '../services/app_preferences.dart';
 import '../services/epg_service.dart';
 import '../services/playback_service.dart';
 import '../services/playlist_manager.dart';
+import '../services/subtitle_tracks.dart';
 import '../utils/video_fit.dart';
 import '../widgets/player_controls.dart';
 import 'gm_data.dart';
+import 'gm_tracks.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
 import 'gm_vod_player.dart';
@@ -85,6 +88,17 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   String? _notice;
   Timer? _noticeTimer;
 
+  // Märkena: spelarens uppgifter om strömmen och hubbens val av källa.
+  static const _statsChannel = MethodChannel('vespertv/stats');
+  Map<Object?, Object?> _stats = const {};
+  Map<String, dynamic> _hub = const {};
+  Object? _statsOf;
+  var _hubTries = 0;
+  final _meter = GmRateMeter();
+  double? _rate;
+  GmVodCaps _caps = const GmVodCaps({});
+  var _info = false;
+
   @override
   void initState() {
     super.initState();
@@ -98,8 +112,12 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     _second = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       _trackCatchup();
-      if (_inCatchup && _mode == _Mode.banner) setState(() {});
+      if (_mode == _Mode.banner) {
+        if (_inCatchup) setState(() {});
+        unawaited(_readStream());
+      }
     });
+    GmVod.caps().then((c) => _caps = c);
     _shownId = _live.id;
     _loadChannels();
     _armHide();
@@ -139,6 +157,78 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     setState(() {});
   }
 
+  /// Spelarens uppgifter varje sekund medan bannern syns. Hubben frågas när
+  /// en ny ström fått bild: då är källan vald.
+  Future<void> _readStream() async {
+    final c = _playback.controller;
+    if (c == null || !c.value.isInitialized) return;
+    // Kanalen räknas med: ett kanalbyte kan återanvända samma spelare.
+    final of = (c, _live.id);
+    if (of != _statsOf) {
+      _statsOf = of;
+      _stats = const {};
+      _hub = const {};
+      _hubTries = 0;
+      _rate = null;
+    }
+    try {
+      final m = await _statsChannel.invokeMapMethod<Object?, Object?>(
+          'getStats', {'playerId': SubtitleTracks.playerIdOf(c)});
+      if (m == null || !mounted || of != _statsOf) return;
+      _rate = _meter.add(m) ?? _rate;
+      setState(() => _stats = m);
+      // Efter 2 s (då har förra kanalen släppt) och sedan var femte.
+      if (!_inCatchup && _hubTries++ % 5 == 2) {
+        final h = await GmVod.liveInfo();
+        if (mounted && of == _statsOf && h.isNotEmpty) {
+          setState(() => _hub = h);
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// "FHD 50 b/s · RAW" ur hubbens mätning, annars ur bilden som spelas.
+  List<String> get _badges {
+    num n(Map m, String k) => m[k] as num? ?? 0;
+    final h = n(_hub, 'height') > 0 ? n(_hub, 'height') : n(_stats, 'height');
+    final fps = n(_hub, 'fps') > 0
+        ? n(_hub, 'fps')
+        : n(_stats, 'frameRate') > 0
+            ? n(_stats, 'frameRate')
+            : n(_stats, 'ptsFps');
+    if (h <= 0) return const [];
+    final name = h >= 1500
+        ? '4K'
+        : h >= 1000
+            ? 'FHD'
+            : h >= 700
+                ? 'HD'
+                : 'SD';
+    return [
+      [name, if (fps > 0) '${fps.round()} b/s', if (_hub['raw'] == true) 'RAW']
+          .join(' '),
+      // Upplösningen står redan först.
+      ...gmPlayingBadges({..._stats, 'width': 0, 'height': 0}, _caps),
+      if (_source.isNotEmpty) _source,
+    ];
+  }
+
+  String get _source => ((_hub['variant'] as num?) ?? 0) > 0
+      ? 'Källa ${_hub['variant']} av ${_hub['variants']}'
+      : '';
+
+  Widget _infoPanel() => GmInfoPanel([
+        ('Kanal', _live.name),
+        ...gmInfoRows(_stats, _rate, _caps),
+        (
+          'Uppmätt',
+          ((_hub['kbps'] as num?) ?? 0) > 0
+              ? '${gmRate(_hub['kbps'] as num)} (hubbens mätning)'
+              : ''
+        ),
+        ('Källa', _source),
+      ]);
+
   void _onGuide() {
     if (!mounted) return;
     if (_mode == _Mode.schedule) _loadSchedule(keep: true);
@@ -158,8 +248,8 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     _hide?.cancel();
     _hide = Timer(Duration(seconds: seconds), () {
       if (!mounted || _mode != _Mode.banner) return;
-      // Pausad catch-up eller pågående spolning: stapeln står kvar.
-      if (_inCatchup && (!_playing || _seekTo != null)) {
+      // Inforutan eller pausad catch-up/pågående spolning: står kvar.
+      if (_info || (_inCatchup && (!_playing || _seekTo != null))) {
         _armHide();
         return;
       }
@@ -179,6 +269,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   }
 
   void _openStrip() {
+    _info = false;
     _loadChannels();
     final i = _channels.indexWhere((c) => c.id == _live.id);
     _stripIndex = i < 0 ? 0 : i;
@@ -207,11 +298,13 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   }
 
   void _openSchedule() {
+    _info = false;
     _loadSchedule();
     _mode = _Mode.schedule;
   }
 
   void _zap(Channel c) {
+    _info = false;
     _mode = _Mode.banner;
     _shownId = c.id;
     _armHide(8);
@@ -312,7 +405,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     _armHide();
     if (left || right) {
       if (_btn >= 0) {
-        if (!repeat) _btn = right ? 1 : 0;
+        if (!repeat) _btn = (_btn + (right ? 1 : -1)).clamp(0, 2);
         return;
       }
       // Håll inne: 30 s, sedan 1 min, sedan 5 min per steg.
@@ -338,6 +431,8 @@ class _GmPlayerViewState extends State<GmPlayerView> {
         _startOver();
       } else if (_btn == 1) {
         _toLive();
+      } else if (_btn == 2) {
+        _info = !_info;
       } else {
         unawaited(_playback.togglePlayPause().then((_) {
           if (mounted) setState(() {});
@@ -442,6 +537,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
           } else if (down && !repeat) {
             _openStrip();
           } else if (ok && !repeat) {
+            _info = _mode == _Mode.banner && !_info;
             _mode = _Mode.banner;
             _armHide();
           }
@@ -483,9 +579,17 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     final fit = context.select<AppPreferences, VideoFit>((p) => p.videoFit);
     final open = _mode == _Mode.strip || _mode == _Mode.schedule;
     return PopScope(
-      canPop: !open,
+      canPop: !open && !_info,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _mode = _Mode.none);
+        if (didPop) return;
+        setState(() {
+          if (_info) {
+            _info = false;
+            _armHide();
+          } else {
+            _mode = _Mode.none;
+          }
+        });
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -528,6 +632,11 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                             child: _seekPanel()),
                       if (_mode == _Mode.banner && !_inCatchup)
                         Positioned(right: 60, top: 184, child: _banner()),
+                      if (_mode == _Mode.banner && _info)
+                        Positioned(
+                            right: _inCatchup ? 80 : 60,
+                            top: _inCatchup ? 300 : 470,
+                            child: _infoPanel()),
                       if (_mode == _Mode.strip) ..._strip(),
                       if (_mode == _Mode.schedule) ..._schedule(),
                       if (_notice != null)
@@ -609,6 +718,10 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                   overflow: TextOverflow.ellipsis,
                   style: gmStyle(22, color: gmDim)),
             ],
+            if (_badges.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              GmBadges(_badges, size: 16),
+            ],
           ]),
         ),
         const SizedBox(width: 20),
@@ -617,6 +730,9 @@ class _GmPlayerViewState extends State<GmPlayerView> {
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
           const SizedBox(height: 10),
           Text('▼ KANALER',
+              style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
+          const SizedBox(height: 10),
+          Text('OK INFO',
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
         ]),
       ]),
@@ -682,11 +798,20 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                           : '❚❚ Pausad',
               size: 17),
           const SizedBox(width: 12),
-          Text('$lag efter live',
+          Text(
+              p == null
+                  ? '$lag efter live'
+                  : '${gmVodDuration(stop.difference(at).inSeconds)} kvar · '
+                      'slutar ${gmEnds(stop.difference(at), now: now)}',
               style:
                   gmStyle(24, weight: FontWeight.w700, color: gmFocusYellow)),
         ]),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(child: GmBadges(_badges)),
+          Text('$lag efter live', style: gmStyle(20, color: gmMuted)),
+        ]),
+        const SizedBox(height: 12),
         Row(children: [
           Text(gmClock(start), style: gmStyle(22, color: gmSoft)),
           const SizedBox(width: 16),
@@ -732,6 +857,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
           button(0, 'Börja om'),
           // Catch-up ligger alltid efter live; knappen finns bara här.
           if (behind > const Duration(seconds: 90)) button(1, 'Till live'),
+          button(2, 'Info'),
           const Spacer(),
           Text(
               '${gmDayLabel(at, now)} ${gmClock(at)}   ◀ ▶ spola   OK paus   '

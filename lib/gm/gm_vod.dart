@@ -143,6 +143,9 @@ class GmVodPlay {
     this.season,
     this.episode,
     this.next = const [],
+    this.duration = Duration.zero,
+    this.service = '',
+    this.version = '',
   });
   final int titleId;
   final bool series;
@@ -158,6 +161,14 @@ class GmVodPlay {
   final Duration start;
   final int? season;
   final int? episode;
+
+  /// Längden enligt hubben (uppmätt, annars TMDB): visas tills spelaren
+  /// läst filen.
+  final Duration duration;
+
+  /// Tjänsten versionen kommer från ("Netflix") och versionens namn.
+  final String service;
+  final String version;
 
   /// Avsnitten efter detta, i ordning (nästa startar automatiskt).
   final List<GmVodPlay> next;
@@ -175,6 +186,9 @@ class GmVodPlay {
           poster: next.first.poster,
           season: next.first.season,
           episode: next.first.episode,
+          duration: next.first.duration,
+          service: next.first.service,
+          version: next.first.version,
           next: next.skip(1).toList(),
         );
 }
@@ -192,6 +206,8 @@ class GmVodCaps {
   bool get dolbyVision => j['dolbyVision'] == true;
   bool get hdr10 => j['hdr10'] == true;
   bool get displayDv => j['displayDv'] == true;
+  bool get hlg => j['hlg'] == true;
+  int get displayWidth => (j['displayWidth'] as num?)?.toInt() ?? 0;
   bool get known => j.isNotEmpty;
 
   String get summary => !known
@@ -297,6 +313,51 @@ class GmVod {
 
   static Future<Map<String, dynamic>> title(int id) => _get('/vod/title/$id');
 
+  /// Filmens versioner med vad filerna innehåller (upplösning, ljud, storlek).
+  /// Första gången läser hubben filhuvudena, det tar några sekunder.
+  static Future<List<Map<String, dynamic>>> versions(int id) async => [
+        for (final v in (await _get('/vod/versions/$id'))['versions'] as List)
+          v as Map<String, dynamic>
+      ];
+
+  /// Spårval för hand i en serie: gäller resten av serien i profilen.
+  /// Titel -> språk; hubben sparar, appen minns under tiden.
+  static final Map<int, Map<String, String>> tracks = {};
+
+  static void noteTracks(int title, Object? saved) => tracks[title] = {
+        if (saved is Map)
+          for (final k in const ['audio', 'sub'])
+            if (saved[k] is String) k: saved[k] as String
+      };
+
+  static Future<void> chooseTrack(int title, String kind, String lang) async {
+    (tracks[title] ??= {})[kind] = lang;
+    try {
+      await gmHttp
+          .post(await _uri('/vod/tracks'),
+              headers: {'Content-Type': 'application/json'},
+              body:
+                  jsonEncode({'profile': profile, 'title': title, kind: lang}))
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('GM VOD: spårvalet sparades inte (${e.runtimeType})');
+    }
+  }
+
+  /// Kvalitet och källa för kanalen som spelas (hubbens fördelare), eller
+  /// tomt när strömmen inte går genom hubben med enhetens inloggning.
+  static Future<Map<String, dynamic>> liveInfo() async {
+    try {
+      final res = await gmHttp
+          .get(Uri.parse('${await GmHub.base()}/enhet/spelas'))
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) return const {};
+      return jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      return const {};
+    }
+  }
+
   static Future<List<GmVodCard>> search(String q, {String? kind}) async {
     final d =
         await _get('/vod/search', {'q': q, if (kind != null) 'kind': kind});
@@ -384,6 +445,9 @@ class GmVod {
       logoUrl: p.poster.isEmpty ? null : p.poster,
       onDemand: true,
       transientPlayback: true,
+      httpHeaders: p.start > const Duration(seconds: 5)
+          ? {'X-VesperTV-Start': '${p.start.inMilliseconds}'}
+          : const {},
     );
   }
 

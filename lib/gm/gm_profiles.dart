@@ -11,13 +11,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'gm_auth.dart';
 import 'gm_hub.dart';
+import 'gm_tracks.dart';
 
 class GmProfile {
-  const GmProfile(this.id, this.name, this.color, this.kids);
+  const GmProfile(this.id, this.name, this.color, this.kids,
+      {this.lang = const GmLang()});
   final int id;
   final String name;
   final Color color;
   final bool kids;
+
+  /// Standardspråk för ljud och undertext (film och serier).
+  final GmLang lang;
 
   String get initial =>
       name.trim().isEmpty ? '?' : name.trim().substring(0, 1).toUpperCase();
@@ -34,7 +39,8 @@ class GmProfile {
       (j['id'] as num).toInt(),
       j['name'] as String? ?? '',
       parseColor(j['color'] as String?),
-      j['kids'] == true);
+      j['kids'] == true,
+      lang: GmLang.fromJson(j['lang']));
 }
 
 class GmProfiles {
@@ -57,6 +63,8 @@ class GmProfiles {
 
   /// Barnprofil: bara Barnsidan, barnkanaler och barnvänlig film och serier.
   static bool get kids => active?.kids ?? false;
+
+  static GmLang get lang => active?.lang ?? const GmLang();
 
   static void _set(Object? list) {
     all = [
@@ -101,13 +109,17 @@ class GmProfiles {
 
   /// Sparar en profil (id null = ny). Kastar om hubben säger nej.
   static Future<void> save(int? id,
-      {required String name, required Color color, required bool kids}) async {
+      {required String name,
+      required Color color,
+      required bool kids,
+      required GmLang lang}) async {
     final uri = Uri.parse(
         '${await GmHub.base()}/vod/profiles${id == null ? '' : '/$id'}');
     final body = jsonEncode({
       'name': name,
       'color': GmProfile(0, '', color, false).hex,
-      'kids': kids
+      'kids': kids,
+      'lang': lang.toJson(),
     });
     const headers = {'Content-Type': 'application/json'};
     final res = await (id == null

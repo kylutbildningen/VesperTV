@@ -227,6 +227,11 @@ final class StatsBridge implements MethodChannel.MethodCallHandler {
       if (audio.channelCount > 0) m.put("audioChannels", audio.channelCount);
       if (audio.bitrate > 0) m.put("audioBitrate", audio.bitrate);
     }
+    // Vesper GM: what the box really gets (PCM 5.1, Dolby passed through...), for the badges.
+    if (player.outEncoding != 0) {
+      m.put("outPcm", androidx.media3.common.util.Util.isEncodingLinearPcm(player.outEncoding));
+      m.put("outChannels", Integer.bitCount(player.outChannelConfig));
+    }
     double ptsFps = player.frameRateProbe.fps();
     if (ptsFps > 0) m.put("ptsFps", ptsFps);
     String gaps = player.frameRateProbe.gapsText();

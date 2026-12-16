@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'gm_tracks.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
 import 'gm_vod_screen.dart';
@@ -46,6 +47,10 @@ class _GmVodDetailState extends State<GmVodDetail> {
   var _verIndex = 0;
   Map<String, dynamic>? _version;
   var _opening = false;
+
+  /// Versionen är vald för hand: byts inte när filhuvudena lästs.
+  var _picked = false;
+  Timer? _clock;
   var _auto = false;
   bool? _inList;
   String? _notice;
@@ -57,11 +62,16 @@ class _GmVodDetailState extends State<GmVodDetail> {
   void initState() {
     super.initState();
     _load(first: true);
+    // Sluttiden vid knapparna följer klockan.
+    _clock = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
     _noticeTimer?.cancel();
+    _clock?.cancel();
     _focus.dispose();
     super.dispose();
   }
@@ -102,6 +112,8 @@ class _GmVodDetailState extends State<GmVodDetail> {
         _ep = _ep.clamp(0, _episodes.isEmpty ? 0 : _episodes.length - 1);
         _inList = d['inlist'] == true;
       });
+      if (_series) GmVod.noteTracks(widget.card.id, d['tracks']);
+      if (first && !_series && _versions.isNotEmpty) unawaited(_readVersions());
       if (first && widget.autoPlay && !_auto && _buttons.isNotEmpty) {
         _auto = true;
         _btn = 0;
@@ -110,6 +122,50 @@ class _GmVodDetailState extends State<GmVodDetail> {
     } catch (e) {
       if (mounted) setState(() => _error = 'Titeln gick inte att hämta.');
     }
+  }
+
+  /// Vad versionerna innehåller (hubben läser filhuvudena första gången).
+  Future<void> _readVersions() async {
+    try {
+      final v = await GmVod.versions(widget.card.id);
+      if (!mounted || _d == null || v.isEmpty) return;
+      setState(() {
+        final keep = _version?['id'];
+        _d!['versions'] = v;
+        _version = (_picked || _opening
+                ? v.where((x) => x['id'] == keep).firstOrNull
+                : null) ??
+            GmVod.best(v, _caps);
+        _verIndex = _verIndex.clamp(0, v.length - 1);
+      });
+    } catch (_) {}
+  }
+
+  /// Det som är kvar att se om man trycker på knappen nu.
+  Duration get _remaining {
+    num secs;
+    if (_series) {
+      final r = _resume;
+      if (r == null) {
+        secs = _episodes.isEmpty
+            ? 0
+            : (_list(_seasons.first['episodes']).first['duration'] as num?) ??
+                0;
+      } else {
+        secs = ((r['next'] == true ? r['dur'] : r['left']) as num?) ?? 0;
+      }
+      if (_zone == _Zone.episodes && _episodes.isNotEmpty) {
+        final e = _episodes[_ep];
+        final dur = (e['duration'] as num?) ?? 0;
+        secs = e['watched'] == true ? dur : dur - ((e['pos'] as num?) ?? 0);
+      }
+    } else {
+      secs = (_d?['duration'] as num?) ?? 0;
+      final again =
+          _zone == _Zone.buttons && _btn == 1 && _buttons[1] == 'Börja om';
+      if (_canResume && !again) secs -= _position!['pos'] as num;
+    }
+    return Duration(seconds: secs.round());
   }
 
   List<Map<String, dynamic>> _list(Object? v) =>
@@ -180,25 +236,6 @@ class _GmVodDetailState extends State<GmVodDetail> {
   String _versionName(Map<String, dynamic> v) =>
       '${gmVodQuality(v['quality'] as String? ?? '')} · ${v['service_name'] ?? ''}';
 
-  String _versionInfo(Map<String, dynamic> v) {
-    final video = v['video'] as Map<String, dynamic>?;
-    final audio = v['audio'] as Map<String, dynamic>?;
-    final hdr = switch (video?['hdr']) {
-      'dv' => ' Dolby Vision',
-      'hdr10' => ' HDR10',
-      'hlg' => ' HLG',
-      _ => ''
-    };
-    return [
-      if (video != null)
-        '${'${video['codec']}'.toUpperCase()} ${video['width']}×${video['height']}$hdr',
-      if (audio != null)
-        '${'${audio['codec']}'.toUpperCase()} ${audio['channels'] ?? ''} kan.',
-      '${v['ext']}'.toUpperCase(),
-      if (!_caps.plays(v)) 'boxen kan troligen inte spela den',
-    ].join(' · ');
-  }
-
   void _showEp() {
     if (_ep < _epFirst) _epFirst = _ep;
     if (_ep > _epFirst + 3) _epFirst = _ep - 3;
@@ -232,6 +269,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
         _verIndex = (_verIndex + dy).clamp(0, _versions.length - 1);
         if (ok) {
           _version = _versions[_verIndex];
+          _picked = true;
           _zone = _Zone.buttons;
         }
       case _Zone.buttons:
@@ -330,6 +368,9 @@ class _GmVodDetailState extends State<GmVodDetail> {
       subtitle: _versionName(v),
       poster: widget.card.poster,
       start: Duration(milliseconds: (pos * 1000).round()),
+      duration: Duration(seconds: ((_d?['duration'] as num?) ?? 0).round()),
+      service: '${v['service_name'] ?? ''}',
+      version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
     ));
   }
 
@@ -346,6 +387,9 @@ class _GmVodDetailState extends State<GmVodDetail> {
       start: Duration(milliseconds: (from * 1000).round()),
       season: (e['season'] as num?)?.toInt(),
       episode: (e['episode'] as num?)?.toInt(),
+      duration: Duration(seconds: ((e['duration'] as num?) ?? 0).round()),
+      service: '${v['service_name'] ?? ''}',
+      version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
     );
   }
 
@@ -370,6 +414,9 @@ class _GmVodDetailState extends State<GmVodDetail> {
       start: first.start,
       season: first.season,
       episode: first.episode,
+      duration: first.duration,
+      service: first.service,
+      version: first.version,
       next: [for (final n in all.skip(1)) _episodePlay(n)],
     ));
   }
@@ -458,6 +505,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   Widget _buttonRow() {
     final b = _buttons;
+    final left = _canPlay ? _remaining : Duration.zero;
     return Row(children: [
       if (!_canPlay)
         Padding(
@@ -476,6 +524,12 @@ class _GmVodDetailState extends State<GmVodDetail> {
                       : null,
               primary: i == 0 && _canPlay,
               focused: _zone == _Zone.buttons && i == _btn),
+        ),
+      if (left > const Duration(minutes: 1))
+        Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: Text('Slutar ca ${gmEnds(left)} om du börjar nu',
+              style: gmStyle(22, color: gmSoft)),
         ),
     ]);
   }
@@ -787,48 +841,56 @@ class _GmVodDetailState extends State<GmVodDetail> {
     );
   }
 
-  Widget _versionPanel() => Container(
-        width: 900,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: gmPanel,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: gmChipSolid, width: 2),
+  Widget _versionPanel() {
+    // Åtta rader får plats: listan följer markeringen.
+    final first = (_verIndex - 7).clamp(0, 999);
+    return Container(
+      width: 1640,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: gmPanel,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: gmChipSolid, width: 2),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Välj version',
+            style: gmStyle(26, weight: FontWeight.w600, color: gmMuted)),
+        const SizedBox(height: 10),
+        for (var i = first; i < _versions.length && i < first + 8; i++)
+          _versionRow(_versions[i], i == _verIndex),
+      ]),
+    );
+  }
+
+  Widget _versionRow(Map<String, dynamic> v, bool focused) {
+    final badges = gmVersionBadges(v, _caps);
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: focused ? gmFocusYellow : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(children: [
+        SizedBox(
+          width: 330,
+          child: Text(
+              '${v['id'] == _version?['id'] ? '✓ ' : ''}${_versionName(v)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: gmStyle(23,
+                  weight: FontWeight.w600, color: focused ? gmInk : gmText)),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Välj version',
-              style: gmStyle(26, weight: FontWeight.w600, color: gmMuted)),
-          const SizedBox(height: 10),
-          for (var i = 0; i < _versions.length && i < 8; i++)
-            Container(
-              margin: const EdgeInsets.only(top: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: i == _verIndex ? gmFocusYellow : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(children: [
-                SizedBox(
-                  width: 380,
-                  child: Text(
-                      '${_versions[i] == _version ? '✓ ' : ''}${_versionName(_versions[i])}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: gmStyle(23,
-                          weight: FontWeight.w600,
-                          color: i == _verIndex ? gmInk : gmText)),
-                ),
-                Expanded(
-                  child: Text(_versionInfo(_versions[i]),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          gmStyle(19, color: i == _verIndex ? gmInk : gmMuted)),
-                ),
-              ]),
-            ),
-        ]),
-      );
+        Expanded(
+          child: GmBadges([
+            if (badges.isEmpty) '${v['ext']}'.toUpperCase(),
+            ...badges,
+            if (!_caps.plays(v)) 'Boxen kan troligen inte spela den',
+          ], ink: focused),
+        ),
+      ]),
+    );
+  }
 }
 
 class _Pill extends StatelessWidget {

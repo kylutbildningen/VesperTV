@@ -122,6 +122,20 @@ public final class VideoAssetTest {
     assertEquals(1, headers.size());
   }
 
+  @Test
+  public void startPositionIsTakenOutOfTheHeadersAndTagged() {
+    Map<String, String> headers = new HashMap<>();
+    headers.put("X-VesperTV-Start", "880907");
+    HttpVideoAsset asset =
+        new HttpVideoAsset(
+            "https://example.com/film.mkv", VideoAsset.StreamingFormat.UNKNOWN, headers, null);
+    assertEquals(0, headers.size());
+    assertEquals(880907L, asset.getMediaItem().localConfiguration.tag);
+    assertEquals(0, HttpVideoAsset.takeStart(headers));
+    headers.put("X-VesperTV-Start", "x");
+    assertEquals(0, HttpVideoAsset.takeStart(headers));
+  }
+
   // This tests that without using the overrides we get a working, non-mocked object.
   //
   // I guess you could also start a local HTTP server, and try fetching with it, YMMV.

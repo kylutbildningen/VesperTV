@@ -4,13 +4,14 @@
 //
 //   Profilkort 220 px med initial och färg; markerad profil har vit ram och är
 //   något större. OK väljer profilen, håll OK öppnar redigeringen (namn, färg,
-//   barnprofil). Sista kortet lägger till en ny profil.
+//   barnprofil, språk för ljud och undertext). Sista kortet lägger till en ny profil.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'gm_profiles.dart';
+import 'gm_tracks.dart';
 import 'gm_ui.dart';
 
 class GmProfileScreen extends StatefulWidget {
@@ -21,11 +22,12 @@ class GmProfileScreen extends StatefulWidget {
 }
 
 class _Edit {
-  _Edit(this.id, this.name, this.color, this.kids);
+  _Edit(this.id, this.name, this.color, this.kids, this.lang);
   final int? id;
   String name;
   Color color;
   bool kids;
+  GmLang lang;
 }
 
 class _GmProfileScreenState extends State<GmProfileScreen> {
@@ -135,8 +137,9 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
   void _open(GmProfile? p) {
     setState(() {
       _edit = p == null
-          ? _Edit(null, '', GmProfiles.colors[_all.length % 8], false)
-          : _Edit(p.id, p.name, p.color, p.kids);
+          ? _Edit(null, '', GmProfiles.colors[_all.length % 8], false,
+              const GmLang())
+          : _Edit(p.id, p.name, p.color, p.kids, p.lang);
       _row = 0;
       _col = 0;
       _notice = null;
@@ -144,14 +147,15 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
   }
 
   /// Panelens rader: tre rader bokstäver, mellanslag/radera, färger,
-  /// barnprofil, knappar.
+  /// barnprofil, fyra språkval, knappar.
   int _len(int row) => switch (row) {
         0 || 1 || 2 => 10,
         3 => 2,
         4 => GmProfiles.colors.length,
-        5 => 1,
-        _ => _buttons.length,
+        _ => row < _last ? 1 : _buttons.length,
       };
+
+  static final _last = 6 + GmLang.rows.length;
 
   List<String> get _buttons =>
       ['Spara', if (_edit?.id != null && _all.length > 1) 'Ta bort', 'Avbryt'];
@@ -161,8 +165,16 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
     if (_saving) return KeyEventResult.handled;
     if (k == LogicalKeyboardKey.arrowUp && _row > 0) {
       _row--;
-    } else if (k == LogicalKeyboardKey.arrowDown && _row < 6) {
+    } else if (k == LogicalKeyboardKey.arrowDown && _row < _last) {
       _row++;
+    } else if (_row > 5 &&
+        _row < _last &&
+        (ok ||
+            k == LogicalKeyboardKey.arrowLeft ||
+            k == LogicalKeyboardKey.arrowRight)) {
+      // Språkraderna: vänster/höger eller OK byter värde.
+      e.lang =
+          e.lang.cycle(_row - 6, k == LogicalKeyboardKey.arrowLeft ? -1 : 1);
     } else if (k == LogicalKeyboardKey.arrowLeft && _col > 0) {
       _col--;
     } else if (k == LogicalKeyboardKey.arrowRight && _col < _len(_row) - 1) {
@@ -217,7 +229,8 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
       if (delete) {
         await GmProfiles.delete(e.id!);
       } else {
-        await GmProfiles.save(e.id, name: name, color: e.color, kids: e.kids);
+        await GmProfiles.save(e.id,
+            name: name, color: e.color, kids: e.kids, lang: e.lang);
       }
       if (!mounted) return;
       setState(() {
@@ -383,6 +396,25 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
                 weight: FontWeight.w600, color: focused ? gmInk : gmText)),
       );
 
+  Widget _choice(String name, String value, bool focused) => Container(
+        width: 832,
+        height: 46,
+        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(
+          color: focused ? gmFocusYellow : const Color(0xFF16293B),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(children: [
+          Expanded(
+              child: Text(name,
+                  style: gmStyle(21, color: focused ? gmInk : gmMuted))),
+          Text(focused ? '◀  $value  ▶' : value,
+              style: gmStyle(21,
+                  weight: FontWeight.w600, color: focused ? gmInk : gmText)),
+        ]),
+      );
+
   Widget _panel(_Edit e) {
     bool at(int row, int col) => _row == row && _col == col;
     return Container(
@@ -460,10 +492,13 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
                 e.kids ? '✓  Barnprofil: bara barninnehåll' : 'Barnprofil: nej',
                 at(5, 0),
                 width: 500),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
+            for (var i = 0; i < GmLang.rows.length; i++)
+              _choice(GmLang.rows[i].$2, e.lang.label(i), at(6 + i, 0)),
+            const SizedBox(height: 14),
             Row(children: [
               for (var c = 0; c < _buttons.length; c++)
-                _key(_buttons[c], at(6, c), width: 200),
+                _key(_buttons[c], at(_last, c), width: 200),
               const SizedBox(width: 16),
               if (_saving)
                 Text('Sparar…', style: gmStyle(22, color: gmMuted))

@@ -231,6 +231,8 @@ final class SubtitleBridge implements MethodChannel.MethodCallHandler, EventChan
         m.put("label", f.label);
         m.put("mime", mime);
         m.put("forced", (f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0);
+        // Vesper GM: the file's own default track (language choice, lib/gm/gm_tracks.dart).
+        m.put("default", (f.selectionFlags & C.SELECTION_FLAG_DEFAULT) != 0);
         m.put("image", isImageFormat(mime));
         // Live closed captions (see HttpVideoAsset.liveCaptionExtractors).
         m.put(

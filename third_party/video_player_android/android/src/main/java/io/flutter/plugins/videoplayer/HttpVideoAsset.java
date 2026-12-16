@@ -63,6 +63,7 @@ final class HttpVideoAsset extends VideoAsset {
     this.dns = StreamDns.take(httpHeaders);
     this.tunnel = StreamTunnel.take(httpHeaders);
     httpHeaders.remove("X-Rq-Lineage-7Kq2Vd");
+    this.startMs = takeStart(httpHeaders);
     if (drm != null) android.util.Log.i("VesperDrm", "stream DRM: " + drm);
     this.httpHeaders = httpHeaders;
     this.userAgent = takeUserAgent(httpHeaders, userAgent);
@@ -71,6 +72,21 @@ final class HttpVideoAsset extends VideoAsset {
     Uri fileUri = assetUrl == null ? null : Uri.parse(assetUrl);
     stats = new StreamStats(streamingFormat == StreamingFormat.UNKNOWN && fileUri != null
         && Util.inferContentType(fileUri) == C.CONTENT_TYPE_OTHER ? fileUri : null);
+  }
+
+  /** Vesper GM: where a resumed film starts (ms), ours and never sent. */
+  static final String START_HEADER = "X-VesperTV-Start";
+
+  private final long startMs;
+
+  @VisibleForTesting
+  static long takeStart(@NonNull Map<String, String> httpHeaders) {
+    String value = httpHeaders.remove(START_HEADER);
+    try {
+      return value == null ? 0 : Math.max(0, Long.parseLong(value));
+    } catch (NumberFormatException e) {
+      return 0;
+    }
   }
 
   /**
@@ -110,6 +126,7 @@ final class HttpVideoAsset extends VideoAsset {
       builder.setMimeType(mimeType);
     }
     if (drm != null) builder.setDrmConfiguration(drm.configuration());
+    if (startMs > 0) builder.setTag(startMs); // VideoPlayer prepares there
     return builder.build();
   }
 

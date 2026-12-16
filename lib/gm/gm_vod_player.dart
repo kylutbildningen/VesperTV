@@ -4,11 +4,13 @@
 //
 //   Spolstapel med tid och längd: höger/vänster spolar 10 s, håll inne för
 //   att accelerera (10 s, 30 s, 1 min per steg). OK pausar. Pil ner: Ljud,
-//   Undertext och Börja om. VOD-strömmen har längd och spolas direkt i
+//   Undertext, Börja om och Info. VOD-strömmen har längd och spolas direkt i
 //   spelaren (Range mot hubben), till skillnad från catch-up.
 //   Positionen sparas i hubben var 15:e sekund och vid Bakåt; hubben markerar
 //   titeln som sedd vid 90 %. När ett avsnitt är slut startar nästa efter en
 //   nedräkning på 10 sekunder som går att avbryta.
+//   Längd och sluttid visas direkt ur hubbens uppgifter, spåren väljs efter
+//   profilens språk (gm_tracks.dart) och märkena visar det som faktiskt spelas.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,10 +25,12 @@ import '../services/subtitle_tracks.dart';
 import '../utils/video_fit.dart';
 import '../widgets/player_controls.dart';
 import '../widgets/subtitle_overlay.dart';
+import 'gm_profiles.dart';
+import 'gm_tracks.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
 
-enum _Mode { hidden, bar, audio, subs, next }
+enum _Mode { hidden, bar, audio, subs, info, next }
 
 class GmVodPlayerView extends StatefulWidget {
   const GmVodPlayerView({super.key, required this.channel});
@@ -72,12 +76,20 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   var _last = Duration.zero;
   var _lastDur = Duration.zero;
 
+  /// Spelarens egna uppgifter om strömmen, lästa när överlägget visas.
+  static const _statsChannel = MethodChannel('vespertv/stats');
+  Map<Object?, Object?> _stats = const {};
+  final _meter = GmRateMeter();
+  double? _rate;
+  GmVodCaps _caps = const GmVodCaps({});
+
   @override
   void initState() {
     super.initState();
     _playback = context.read<PlaybackService>();
     _playback.addListener(_attach);
     _attach();
+    GmVod.caps().then((c) => _caps = c);
     _second = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     _armHide();
   }
@@ -102,11 +114,16 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     if (!identical(s, _session)) {
       _session = s;
       _started = false;
+      _starting = true;
       _ended = false;
       _last = Duration.zero;
       _lastDur = Duration.zero;
     }
     if (identical(c, _c)) return;
+    _stats = const {};
+    _rate = null;
+    _audio = const [];
+    _subs = const [];
     _c?.removeListener(_onValue);
     _c = c;
     _subPicked = false;
@@ -116,9 +133,26 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   VideoPlayerHdrValue? get _v => _c?.value;
   bool get _ready => _v?.isInitialized ?? false;
-  Duration get _dur => _ready ? _v!.duration : Duration.zero;
-  Duration get _pos => _ready ? _v!.position : Duration.zero;
+
+  /// Längden: filens egen när spelaren läst den, tills dess hubbens.
+  Duration get _dur => _ready && _v!.duration > Duration.zero
+      ? _v!.duration
+      : _session?.duration ?? Duration.zero;
+
+  /// Läget: startläget tills spelaren hunnit dit.
+  Duration get _pos =>
+      _ready && !_starting ? _v!.position : _session?.start ?? Duration.zero;
+  var _starting = true;
   bool get _playing => _v?.isPlaying ?? false;
+
+  /// Spelaren öppnar filen på startläget (X-VesperTV-Start), på den hela
+  /// bildrutan närmast före. Spolar bara om den ändå står någon annanstans.
+  Future<void> _toStart(VideoPlayerHdrController c, Duration start) async {
+    final at = await c.position;
+    if (at == null || (at - start).abs() > const Duration(seconds: 30)) {
+      await c.seekTo(start);
+    }
+  }
 
   void _onValue() {
     final v = _v;
@@ -128,11 +162,16 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       _started = true;
       if (s.start > const Duration(seconds: 5) &&
           s.start < v.duration - const Duration(seconds: 20)) {
-        unawaited(_c!.seekTo(s.start));
+        final c = _c!;
+        unawaited(_toStart(c, s.start).whenComplete(() {
+          if (identical(c, _c)) _starting = false;
+        }));
+      } else {
+        _starting = false;
       }
       unawaited(_loadTracks());
     }
-    if (v.duration > const Duration(seconds: 30)) {
+    if (!_starting && v.duration > const Duration(seconds: 30)) {
       _last = v.position;
       _lastDur = v.duration;
       final left = v.duration - v.position;
@@ -145,8 +184,23 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   void _tick() {
     if (!mounted) return;
-    if (_mode != _Mode.hidden) setState(() {});
+    if (_mode != _Mode.hidden) {
+      setState(() {});
+      unawaited(_readStats());
+    }
     if (_playing && ++_sinceSave >= 15) _save();
+  }
+
+  Future<void> _readStats() async {
+    final c = _c;
+    if (c == null || !_ready) return;
+    try {
+      final m = await _statsChannel.invokeMapMethod<Object?, Object?>(
+          'getStats', {'playerId': SubtitleTracks.playerIdOf(c)});
+      if (m == null || !mounted || !identical(c, _c)) return;
+      _rate = _meter.add(m) ?? _rate;
+      setState(() => _stats = m);
+    } catch (_) {}
   }
 
   void _save({bool? watched}) {
@@ -196,28 +250,71 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     _armHide();
   }
 
+  Future<void> _readTracks(VideoPlayerHdrController c) async {
+    try {
+      final audio = c.isAudioTrackSupportAvailable()
+          ? await c.getAudioTracks()
+          : const <VideoAudioTrack>[];
+      final subs = await SubtitleTracks.list(SubtitleTracks.playerIdOf(c));
+      if (!mounted || !identical(c, _c)) return;
+      setState(() {
+        _audio = audio;
+        _subs = [
+          for (final t in subs)
+            if (!t.closedCaptions) t
+        ];
+      });
+    } catch (_) {}
+  }
+
   Future<void> _loadTracks() async {
     final c = _c;
     if (c == null) return;
-    // Spåren finns först när filens huvud är läst: försök några gånger.
-    for (var i = 0; i < 4; i++) {
-      await Future<void>.delayed(Duration(seconds: i == 0 ? 1 : 3));
+    // Spåren finns först när filens huvud är läst: försök tills de kommer.
+    for (var i = 0; i < 30; i++) {
+      await _readTracks(c);
       if (!mounted || !identical(c, _c)) return;
-      try {
-        final audio = c.isAudioTrackSupportAvailable()
-            ? await c.getAudioTracks()
-            : const <VideoAudioTrack>[];
-        final subs = await SubtitleTracks.list(SubtitleTracks.playerIdOf(c));
-        if (!mounted) return;
-        setState(() {
-          _audio = audio;
-          _subs = [
-            for (final t in subs)
-              if (!t.closedCaptions) t
-          ];
-        });
-      } catch (_) {}
+      if (_audio.isNotEmpty) break;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
     }
+    try {
+      await _applyLanguage(c);
+    } catch (e) {
+      debugPrint('GM VOD: språkvalet gick inte (${e.runtimeType})');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    if (mounted && identical(c, _c)) await _readTracks(c);
+  }
+
+  /// Profilens språk, eller det man valt för hand i serien.
+  Future<void> _applyLanguage(VideoPlayerHdrController c) async {
+    final s = _session;
+    if (s == null) return;
+    final want = GmProfiles.lang;
+    final own = s.series ? GmVod.tracks[s.titleId] : null;
+    final now = _audio.where((t) => t.isSelected).firstOrNull;
+    var lang = gmLangCode(now?.language);
+    final i = gmPickAudio([for (final t in _audio) t.language ?? ''], want,
+        remembered: own?['audio']);
+    if (i >= 0 && gmLangCode(_audio[i].language) != lang) {
+      await c.selectAudioTrack(_audio[i].id);
+      lang = gmLangCode(_audio[i].language);
+    }
+    if (!mounted || !identical(c, _c) || _subPicked) return;
+    final k = gmPickSub([
+      for (final t in _subs)
+        (lang: t.language ?? '', forced: t.forced, isDefault: t.isDefault)
+    ], want, lang, remembered: own?['sub']);
+    if (k >= 0) await _selectSub(c, _subs[k]);
+    debugPrint('GM VOD: ljud ${lang.isEmpty ? 'okänt' : lang}, undertext '
+        '${k < 0 ? 'av' : gmLangCode(_subs[k].language)}');
+  }
+
+  Future<void> _selectSub(
+      VideoPlayerHdrController c, SubtitleTrack? pick) async {
+    await SubtitleTracks.select(SubtitleTracks.playerIdOf(c), pick);
+    _subPick = pick == null ? null : (pick.group, pick.track);
+    _subPicked = true;
   }
 
   void _armHide() {
@@ -313,6 +410,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         if (up) _menuIndex = (_menuIndex - 1).clamp(0, n - 1);
         if (down) _menuIndex = (_menuIndex + 1).clamp(0, n - 1);
         if (ok) _pick();
+      case _Mode.info:
+        if (ok || down) _mode = _Mode.bar;
       case _Mode.hidden:
         _mode = _Mode.bar;
         _btn = -1;
@@ -327,8 +426,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
             _mode = _Mode.hidden;
           }
         } else {
-          if (left) _btn = (_btn - 1).clamp(0, 2);
-          if (right) _btn = (_btn + 1).clamp(0, 2);
+          if (left) _btn = (_btn - 1).clamp(0, 3);
+          if (right) _btn = (_btn + 1).clamp(0, 3);
           if (up) _btn = -1;
           if (ok) _button();
         }
@@ -353,6 +452,9 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         _seekTo = null;
         unawaited(_c?.seekTo(Duration.zero));
         _btn = -1;
+      case 3:
+        _mode = _Mode.info;
+        unawaited(_readStats());
     }
   }
 
@@ -363,24 +465,22 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final i = _menuIndex;
     setState(() => _mode = _Mode.bar);
     try {
+      final s = _session;
       if (audio) {
+        final lang = gmLangCode(_audio[i].language);
         await c.selectAudioTrack(_audio[i].id);
-        final tracks = await c.getAudioTracks();
-        if (mounted) setState(() => _audio = tracks);
+        if (s != null && s.series && lang.isNotEmpty) {
+          unawaited(GmVod.chooseTrack(s.titleId, 'audio', lang));
+        }
       } else {
-        final id = SubtitleTracks.playerIdOf(c);
         final pick = i == 0 ? null : _subs[i - 1];
-        await SubtitleTracks.select(id, pick);
-        _subPick = pick == null ? null : (pick.group, pick.track);
-        _subPicked = true;
-        final subs = await SubtitleTracks.list(id);
-        if (mounted) {
-          setState(() => _subs = [
-                for (final t in subs)
-                  if (!t.closedCaptions) t
-              ]);
+        await _selectSub(c, pick);
+        final lang = pick == null ? 'off' : gmLangCode(pick.language);
+        if (s != null && s.series && lang.isNotEmpty) {
+          unawaited(GmVod.chooseTrack(s.titleId, 'sub', lang));
         }
       }
+      await _readTracks(c);
     } catch (_) {
       if (mounted) _say('Spåret gick inte att byta.');
     }
@@ -388,7 +488,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   void _back() {
     setState(() {
-      if (_mode == _Mode.audio || _mode == _Mode.subs) {
+      if (_mode == _Mode.audio || _mode == _Mode.subs || _mode == _Mode.info) {
         _mode = _Mode.bar;
       } else if (_mode == _Mode.next) {
         _countdown?.cancel();
@@ -439,7 +539,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
                 bottom: MediaQuery.sizeOf(context).height *
                     (_mode == _Mode.hidden || _mode == _Mode.next
                         ? 0.08
-                        : 0.285),
+                        : 0.33),
                 child: IgnorePointer(child: SubtitleOverlay(controller: c)),
               ),
             if (_mode != _Mode.hidden || _notice != null)
@@ -453,22 +553,25 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
                           left: 0,
                           right: 0,
                           bottom: 0,
-                          height: 480,
+                          height: 540,
                           child: _Shade()),
                     if (_mode == _Mode.bar ||
                         _mode == _Mode.audio ||
-                        _mode == _Mode.subs)
+                        _mode == _Mode.subs ||
+                        _mode == _Mode.info)
                       Positioned(
                           left: 80, right: 80, bottom: 60, child: _panel()),
                     if (_mode == _Mode.audio || _mode == _Mode.subs)
-                      Positioned(right: 80, bottom: 300, child: _menu()),
+                      Positioned(right: 80, bottom: 345, child: _menu()),
+                    if (_mode == _Mode.info)
+                      Positioned(right: 80, bottom: 345, child: _info()),
                     if (_mode == _Mode.next)
                       Positioned(right: 80, bottom: 80, child: _nextPanel()),
                     if (_notice != null)
                       Positioned(
                           left: 0,
                           right: 0,
-                          bottom: 300,
+                          bottom: 345,
                           child: GmNotice(_notice!)),
                   ]),
                 ),
@@ -535,12 +638,16 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           const SizedBox(width: 12),
           Text(
               dur > Duration.zero
-                  ? '${gmVodDuration((dur - at).inSeconds)} kvar'
+                  ? '${gmVodDuration((dur - at).inSeconds)} kvar · '
+                      'slutar ${gmEnds(dur - at)}'
                   : '',
               style:
                   gmStyle(24, weight: FontWeight.w700, color: gmFocusYellow)),
         ]),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+        // Platsen hålls fri tills spelaren vet vad filen innehåller.
+        SizedBox(height: 32, child: GmBadges(_badges(audio, sub))),
+        const SizedBox(height: 12),
         Row(children: [
           SizedBox(
               width: 96,
@@ -583,12 +690,48 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           _button2(0, 'Ljud${audio == null ? '' : ': ${_audioName(audio)}'}'),
           _button2(1, 'Undertext: ${sub == null ? 'av' : _subName(sub)}'),
           _button2(2, 'Börja om'),
+          _button2(3, 'Info'),
           const Spacer(),
           Text('◀ ▶ spola 10 s (håll inne: snabbare)   OK paus   ▼ knappar',
               style: gmStyle(19, color: gmMuted)),
         ]),
       ]),
     );
+  }
+
+  List<String> _badges(VideoAudioTrack? audio, SubtitleTrack? sub) =>
+      _stats['width'] == null
+          ? [if ((_session?.service ?? '').isNotEmpty) _session!.service]
+          : gmPlayingBadges(_stats, _caps,
+              audioLang: audio?.language,
+              audioCodec: audio?.codec,
+              sub: sub == null ? 'av' : _subName(sub),
+              service: _session?.service ?? '');
+
+  Widget _info() {
+    final s = _session;
+    final size = (_stats['fileSizeBytes'] as num?) ?? 0;
+    final secs = _dur.inSeconds;
+    final audio = _audio.where((t) => t.isSelected).firstOrNull;
+    return GmInfoPanel([
+      ...gmInfoRows(_stats, _rate, _caps),
+      if (audio != null)
+        (
+          'Ljud',
+          [
+            gmLangName(audio.language),
+            gmAudioCodec(audio.codec),
+            gmChannels(audio.channelCount)
+          ].where((x) => x.isNotEmpty).join(' · ')
+        ),
+      if (size > 0 && secs > 0)
+        (
+          'Filen',
+          '${gmSize(size)} · ${gmRate(size * 8 / secs / 1000)} i snitt'
+        ),
+      ('Version', s?.version ?? ''),
+      ('Källa', s?.service ?? ''),
+    ]);
   }
 
   Widget _menu() {
@@ -663,70 +806,18 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     );
   }
 
-  static const _langs = {
-    'sv': 'Svenska',
-    'swe': 'Svenska',
-    'en': 'Engelska',
-    'eng': 'Engelska',
-    'no': 'Norska',
-    'nor': 'Norska',
-    'nb': 'Norska',
-    'nob': 'Norska',
-    'da': 'Danska',
-    'dan': 'Danska',
-    'fi': 'Finska',
-    'fin': 'Finska',
-    'de': 'Tyska',
-    'ger': 'Tyska',
-    'deu': 'Tyska',
-    'fr': 'Franska',
-    'fre': 'Franska',
-    'fra': 'Franska',
-    'es': 'Spanska',
-    'spa': 'Spanska',
-    'it': 'Italienska',
-    'ita': 'Italienska',
-    'nl': 'Nederländska',
-    'dut': 'Nederländska',
-    'nld': 'Nederländska',
-    'pl': 'Polska',
-    'pol': 'Polska',
-    'pt': 'Portugisiska',
-    'por': 'Portugisiska',
-    'ja': 'Japanska',
-    'jpn': 'Japanska',
-    'ko': 'Koreanska',
-    'kor': 'Koreanska',
-    'is': 'Isländska',
-    'ice': 'Isländska',
-    'isl': 'Isländska',
-  };
-
-  String _lang(String? code) {
-    final c = (code ?? '').toLowerCase().split('-').first;
-    if (c.isEmpty || c == 'und') return 'Okänt språk';
-    return _langs[c] ?? c.toUpperCase();
-  }
-
   String _audioName(VideoAudioTrack t, {bool long = false}) {
-    final ch = switch (t.channelCount) {
-      null => '',
-      1 => 'mono',
-      2 => 'stereo',
-      6 => '5.1',
-      8 => '7.1',
-      final n => '$n kan.'
-    };
+    final ch = gmChannels(t.channelCount).toLowerCase();
     final label = t.label ?? '';
     return [
-      _lang(t.language),
+      gmLangName(t.language),
       if (ch.isNotEmpty) ch,
       if (long && label.isNotEmpty && label.length < 40) label,
     ].join(' · ');
   }
 
   String _subName(SubtitleTrack t, {bool long = false}) => [
-        _lang(t.language),
+        gmLangName(t.language),
         if (t.forced) 'tvingad',
         if (long && (t.label ?? '').isNotEmpty && t.label!.length < 40)
           t.label!,

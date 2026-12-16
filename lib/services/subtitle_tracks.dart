@@ -148,6 +148,7 @@ class SubtitleTrack {
     this.language,
     this.label,
     this.forced = false,
+    this.isDefault = false,
     this.selected = false,
     this.closedCaptions = false,
     this.image = false,
@@ -159,6 +160,9 @@ class SubtitleTrack {
   final String? language;
   final String? label;
   final bool forced;
+
+  /// The file's own default track (Vesper GM's language choice).
+  final bool isDefault;
   final bool selected;
 
   /// Broadcast closed captions (CEA-608/708) on a live channel. Every .ts
@@ -317,6 +321,7 @@ class SubtitleTracks {
           language: m['language'] as String?,
           label: m['label'] as String?,
           forced: m['forced'] == true,
+          isDefault: m['default'] == true,
           selected: m['selected'] == true,
           closedCaptions: m['cc'] == true,
           image: m['image'] == true,
