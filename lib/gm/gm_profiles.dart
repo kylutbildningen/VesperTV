@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'gm_auth.dart';
 import 'gm_hub.dart';
+import 'gm_region.dart';
 import 'gm_tracks.dart';
 
 class GmProfile {
@@ -70,7 +71,22 @@ class GmProfiles {
 
   static GmLang get lang => active?.lang ?? const GmLang();
 
+  /// Räknas upp när språket eller ett spårval kan ha ändrats, även i en annan
+  /// app: en öppen titelsida räknar då om sitt förval.
+  static final changed = ValueNotifier<int>(0);
+
+  static String? _look(GmProfile? p) =>
+      p == null ? null : '${p.id} ${p.name} ${p.hex} ${p.kids} ${p.region}';
+
+  /// Säger till sidorna om den valda profilen inte är som [before].
+  static void _tell(GmProfile? before) {
+    final now = active;
+    if (_look(before) != _look(now)) GmRegion.changed.value++;
+    if ('${before?.lang.toJson()}' != '${now?.lang.toJson()}') changed.value++;
+  }
+
   static void _set(Object? list) {
+    final before = active;
     all = [
       for (final p in (list as List? ?? const []))
         GmProfile.fromJson(p as Map<String, dynamic>)
@@ -78,6 +94,7 @@ class GmProfiles {
     final id = active?.id;
     if (id != null) {
       active = all.where((p) => p.id == id).firstOrNull;
+      _tell(before);
     }
   }
 
@@ -90,7 +107,13 @@ class GmProfiles {
 
   /// Hämtar profilerna och den senast valda. Tom lista om hubben inte svarar.
   static Future<List<GmProfile>> load() async {
-    if (!GmHub.enabled) return all;
+    await reload();
+    return all;
+  }
+
+  /// Läser om profilerna. false = hubben svarade inte, det gamla gäller.
+  static Future<bool> reload() async {
+    if (!GmHub.enabled) return false;
     try {
       final res = await gmHttp
           .get(Uri.parse('${await GmHub.base()}/vod/profiles'))
@@ -99,15 +122,19 @@ class GmProfiles {
       if (active == null) {
         final saved = (await SharedPreferences.getInstance()).getInt(_key);
         active = all.where((p) => p.id == saved).firstOrNull;
+        _tell(null);
       }
+      return true;
     } catch (e) {
       debugPrint('GM: profilerna gick inte att hämta (${e.runtimeType})');
+      return false;
     }
-    return all;
   }
 
   static Future<void> select(GmProfile p) async {
+    final before = active;
     active = p;
+    _tell(before);
     await (await SharedPreferences.getInstance()).setInt(_key, p.id);
   }
 

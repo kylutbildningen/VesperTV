@@ -63,6 +63,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
   void initState() {
     super.initState();
     _load(first: true);
+    GmProfiles.changed.addListener(_profileChanged);
     // Sluttiden vid knapparna följer klockan.
     _clock = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() {});
@@ -71,10 +72,21 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   @override
   void dispose() {
+    GmProfiles.changed.removeListener(_profileChanged);
     _noticeTimer?.cancel();
     _clock?.cancel();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// Språket eller ett spårval har ändrats, kanske i en annan app: räkna om
+  /// förvalet, men behåll en version som är vald för hand.
+  void _profileChanged() {
+    if (!mounted || _d == null) return;
+    if (!_picked && !_opening && _versions.isNotEmpty) {
+      setState(() => _version = GmVod.best(_versions, _caps));
+    }
+    unawaited(_load());
   }
 
   void _say(String text) {
