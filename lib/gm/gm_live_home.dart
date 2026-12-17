@@ -885,8 +885,8 @@ class _HeroShade extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
-              colors: [gmBg, Color(0xB306101A), Color(0x0006101A)],
-              stops: [.32, .5, .74],
+              colors: [gmBg, Color(0xE006101A), Color(0x0006101A)],
+              stops: [.34, .5, .72],
             ),
           ),
         ),
