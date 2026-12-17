@@ -67,7 +67,7 @@ if [ -n "$TV_ADDR" ]; then
   "$ADB" connect "$TV_ADDR"
   # Installera bara när boxen är ledig. Upptagen är den när
   #  1. en app spelar enligt media_session (state 3),
-  #  2. någon har ljudfokus (utom när hemskärmen ligger överst),
+  #  2. någon har ljudfokus (utom en app som är stängd, eller när hemskärmen ligger överst),
   #  3. ett ljudspår är igång (Vesper GM anmäler varken session eller fokus), eller
   #  4. spelarskärmen i Vesper GM eller Moonfin GM ligger framme, även pausad. Apparna har bara en
   #     aktivitet, så den känns igen på annat: Vesper håller skärmen tänd (KEEP_SCREEN_ON) bara i
@@ -75,7 +75,7 @@ if [ -n "$TV_ADDR" ]; then
   # Svarar inte boxen räknas den som upptagen. Annars: vänta och försök igen var tionde minut
   # (GM_WAIT_MIN ändrar det). Samma kontroll finns i Vesper GM:s och Moonfin GM:s gm-build.sh.
   box_free() {
-    local sessions audio windows focus surfaces tasks
+    local sessions audio windows focus surfaces tasks rows pkg
     sessions=$("$ADB" -s "$TV_ADDR" shell dumpsys media_session 2>/dev/null) || return 1
     audio=$("$ADB" -s "$TV_ADDR" shell dumpsys audio 2>/dev/null) || return 1
     windows=$("$ADB" -s "$TV_ADDR" shell dumpsys window 2>/dev/null) || return 1
@@ -88,10 +88,16 @@ if [ -n "$TV_ADDR" ]; then
     audio="${audio#*Audio Focus stack entries}"
     if [[ "${audio%%No external focus policy*}" == *"pack:"* ]]; then
       # En stängd app (Sappa) kan behålla fokus i bakgrunden. Det räknas inte när hemskärmen ligger
-      # överst, bortsett från skärmsläckaren. Ligger en app överst kan någon ha pausat: upptagen.
+      # överst, bortsett från skärmsläckaren, eller när appen inte har något fönster kvar. Annars kan
+      # någon ha pausat: upptagen.
       tasks=$("$ADB" -s "$TV_ADDR" shell dumpsys activity activities 2>/dev/null) || return 1
-      tasks=$(grep -E '^  \* Task\{' <<<"$tasks" | grep -v ' type=dream ' || true)
-      [[ "${tasks%%$'\n'*}" == *" type=home "* ]] || return 1
+      rows=$(grep -E '^  \* Task\{' <<<"$tasks" | grep -v ' type=dream ' || true)
+      [[ "$rows" == *" type=home "* ]] || return 1
+      if [[ "${rows%%$'\n'*}" != *" type=home "* ]]; then
+        for pkg in $(grep -oE 'pack: [^ ]+' <<<"${audio%%No external focus policy*}" | cut -d' ' -f2); do
+          grep -E 'Task\{|ActivityRecord\{' <<<"$tasks" | grep -qF "$pkg" && return 1
+        done
+      fi
     fi
     focus=$(grep 'mCurrentFocus=' <<<"$windows" || true)
     case "$focus" in
