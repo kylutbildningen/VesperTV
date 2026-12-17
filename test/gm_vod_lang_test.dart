@@ -73,6 +73,45 @@ void main() {
     expect(s.heroTitle, 'Español');
   });
 
+  test('avsnitt och säsong följer språket', () {
+    final e = {
+      'season': 1,
+      'episode': 1,
+      'id': '8',
+      'title': 'Avsnitt 1',
+      'plot': 'Svensk text',
+      'titles': {'sv': 'Avsnitt 1', 'en': 'Payback', 'es': 'La recompensa'},
+      'overview': {'sv': 'Svensk text', 'en': 'English', 'es': 'Texto'},
+    };
+    final s = {
+      'name': 'Säsong 1',
+      'names': {'sv': 'Säsong 1', 'en': 'The Start', 'es': 'El inicio'},
+    };
+    for (final (code, title, plot, season) in [
+      ('sv', 'Avsnitt 1', 'Svensk text', 'Säsong 1'),
+      ('en', 'Payback', 'English', 'The Start'),
+      ('es', 'La recompensa', 'Texto', 'El inicio'),
+    ]) {
+      L10n.code = code;
+      expect(gmEpisodeTitle(e), title);
+      expect(gmEpisodePlot(e), plot);
+      expect(gmSeasonName(s), season);
+      expect(
+        gmEpisodePlay(GmVodCard(_film()), _film(), [e], const GmVodCaps({}))
+            .subtitle,
+        endsWith(title),
+      );
+    }
+  });
+
+  test('avsnitt från en äldre hubb', () {
+    L10n.code = 'es';
+    expect(gmEpisodeTitle({'title': 'Avsnitt 4'}), 'Episodio 4');
+    expect(gmEpisodePlot({'plot': 'Svensk text'}), 'Svensk text');
+    expect(gmEpisodePlot({}), '');
+    expect(gmSeasonName({'name': 'Säsong 2'}), 'Temporada 2');
+  });
+
   test('hubben får språket i Accept-Language', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

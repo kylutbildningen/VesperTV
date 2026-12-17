@@ -608,7 +608,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
               for (var i = (_season - 6).clamp(0, 999); i < seasons.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
-                  child: _Pill(gtData('${seasons[i]['name']}'),
+                  child: _Pill(gmSeasonName(seasons[i]),
                       focused: _zone == _Zone.seasons && i == _season,
                       selected: i == _season,
                       small: true),
@@ -758,7 +758,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
               borderRadius: BorderRadius.circular(12),
               child: Stack(fit: StackFit.expand, children: [
                 GmImage(GmVod.abs(image),
-                    cacheWidth: 360, fallback: GmPlate('${e['title']}')),
+                    cacheWidth: 360, fallback: GmPlate(gmEpisodeTitle(e))),
                 if (badge.isNotEmpty)
                   Positioned(
                     top: 10,
@@ -794,13 +794,13 @@ class _GmVodDetailState extends State<GmVodDetail> {
               style: gmStyle(20, color: const Color(0xFF9FB3C3))),
         ]),
         const SizedBox(height: 4),
-        Text(gtData('${e['title']}'),
+        Text(gmEpisodeTitle(e),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: gmStyle(22,
                 weight: FontWeight.w600, color: focused ? gmAccent : gmText)),
         const SizedBox(height: 4),
-        Text('${e['plot'] ?? ''}',
+        Text(gmEpisodePlot(e),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: gmStyle(18, color: gmMuted, height: 1.4)),

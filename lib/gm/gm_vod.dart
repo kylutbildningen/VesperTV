@@ -584,6 +584,15 @@ GmVodPlay gmMoviePlay(
   );
 }
 
+/// Avsnittets namn och handling och säsongens namn på profilens språk.
+/// En äldre hubb skickar bara de svenska.
+String gmEpisodeTitle(Map<String, dynamic> e) =>
+    gmPick(e['titles'], gtData('${e['title'] ?? ''}'));
+String gmEpisodePlot(Map<String, dynamic> e) =>
+    gmPick(e['overview'], '${e['plot'] ?? ''}');
+String gmSeasonName(Map<String, dynamic> s) =>
+    gmPick(s['names'], gtData('${s['name'] ?? ''}'));
+
 /// Seriens alla avsnitt i ordning.
 List<Map<String, dynamic>> gmEpisodes(Map<String, dynamic>? d) => [
       for (final s in d?['seasons'] as List? ?? const [])
@@ -612,7 +621,7 @@ GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
       subtitle: '${gt('tag.epShort', {
             's': e['season'],
             'e': e['episode']
-          })} · ${gtData('${e['title']}')}',
+          })} · ${gmEpisodeTitle(e)}',
       poster: card.poster,
       start: Duration(milliseconds: (at * 1000).round()),
       season: (e['season'] as num?)?.toInt(),
