@@ -234,7 +234,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
         };
 
   double _height(GmVodRow r) => r.isLocal
-      ? (r.id == 'tv' ? 210 : 322)
+      ? (r.id == 'tv' ? 266 : 322)
       : switch (r.type) {
           'wide' => 290,
           'top10' => 300,

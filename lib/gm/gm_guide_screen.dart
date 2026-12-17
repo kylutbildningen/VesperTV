@@ -656,9 +656,9 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
               child: Text(c.number?.toString() ?? '',
                   style: gmStyle(18, color: gmDim))),
           SizedBox(
-              width: 70,
+              width: 96,
               height: 40,
-              child: GmImage(c.logoUrl, fit: BoxFit.contain, cacheWidth: 140)),
+              child: GmImage(c.logoUrl, fit: BoxFit.contain, cacheWidth: 192)),
           const SizedBox(width: 10),
           Expanded(
               child: Text(c.name,

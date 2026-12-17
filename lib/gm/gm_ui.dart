@@ -490,8 +490,8 @@ class _RailButton extends StatelessWidget {
   }
 }
 
-/// Kanalkortet i raderna, ungefär 2:1 så att sju får plats i bredd: loggan
-/// direkt på kortet, programmet nu, förlopp med tid kvar, nästa program.
+/// Kanalkortet i raderna, Sappas mått: 13 % av skärmens bredd och 16 % av
+/// höjden, så att sex och ett halvt syns. Loggan direkt på kortet, programmet nu, förlopp med tid kvar, nästa program.
 class GmChannelCard extends StatelessWidget {
   const GmChannelCard(
       {super.key,
@@ -512,13 +512,13 @@ class GmChannelCard extends StatelessWidget {
   final bool playing;
   final VoidCallback? onTap;
 
-  static const width = 228.0;
-  static const height = 116.0;
-  static const gap = 14.0;
+  static const width = 250.0;
+  static const height = 172.0;
+  static const gap = 16.0;
   static const pitch = width + gap;
 
   /// Hela kort i en rad över skärmen.
-  static const perRow = 7;
+  static const perRow = 6;
 
   static String _line(EpgProgram p) => '${gmClock(p.start)} ${p.title}';
 
@@ -531,7 +531,7 @@ class GmChannelCard extends StatelessWidget {
       child: Container(
         width: width,
         height: height,
-        padding: const EdgeInsets.fromLTRB(9, 3, 9, 4),
+        padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
         decoration: BoxDecoration(
           color: gmChanCard,
           borderRadius: BorderRadius.circular(12),
@@ -543,47 +543,44 @@ class GmChannelCard extends StatelessWidget {
           children: [
             Expanded(
               child: Stack(children: [
-                // Loggans duk har 4 % marginal: 48 ger 40 % av kortet.
+                // Duken är 3:1 med 2 % marginal: loggan blir högst 35 % av kortet.
                 Positioned.fill(
                     child: GmLogo(channel.logoUrl,
-                        name: channel.name, height: 48, size: 22)),
+                        name: channel.name, height: 62, size: 24)),
                 Positioned(
                   right: 0,
                   top: 1,
                   child: Text(channel.number?.toString() ?? '',
-                      style: gmStyle(14, color: gmDim, height: 1.1)),
+                      style: gmStyle(16, color: gmDim, height: 1.1)),
                 ),
                 if (playing)
                   const Positioned(
-                      left: 0, top: 2, child: GmTag('VISAS', size: 11))
-                else if (p != null && p.live)
-                  const Positioned(
-                      left: 0, top: 2, child: GmTag.live(size: 11)),
+                      left: 0, top: 2, child: GmTag('VISAS', size: 12)),
               ]),
             ),
-            Text(p == null ? channel.name : _line(p),
+            Text(p == null ? 'Ingen tablå' : _line(p),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: gmStyle(16, height: 1.2)),
+                style: gmStyle(19, height: 1.25)),
             SizedBox(
-              height: 15,
+              height: 21,
               child: Row(children: [
                 Expanded(
                     child: GmProgress(
                         p == null ? 0 : gmProgressOf(p.start, p.stop, now),
-                        height: 3,
-                        radius: 1.5)),
+                        height: 4,
+                        radius: 2)),
                 if (p != null) ...[
                   const SizedBox(width: 8),
                   Text(gmShort(p.stop, now),
-                      style: gmStyle(13, color: gmDim, height: 1.1)),
+                      style: gmStyle(16, color: gmDim, height: 1.1)),
                 ],
               ]),
             ),
             Text(n == null ? '' : _line(n),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: gmStyle(15, color: gmDim, height: 1.2)),
+                style: gmStyle(18, color: gmDim, height: 1.25)),
           ],
         ),
       ),
@@ -834,12 +831,12 @@ class GmProgramCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 SizedBox(
-                  width: 72,
+                  width: 84,
                   height: 30,
                   child: GmImage(channel.logoUrl,
                       fit: BoxFit.contain,
                       alignment: Alignment.centerRight,
-                      cacheWidth: 144,
+                      cacheWidth: 168,
                       fallback: Align(
                         alignment: Alignment.centerRight,
                         child: Text(channel.name,

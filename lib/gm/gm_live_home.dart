@@ -32,6 +32,7 @@ import '../services/vesper_ai/vesper_tools.dart' show VesperToolError;
 import 'gm_ai.dart';
 import 'gm_data.dart';
 import 'gm_guide_screen.dart';
+import 'gm_hint.dart';
 import 'gm_kids_screen.dart';
 import 'gm_login_screen.dart';
 import 'gm_play.dart';
@@ -84,14 +85,16 @@ class _GmLiveHomeState extends State<GmLiveHome>
   /// Tills fjärrkontrollen har använts står markeringen på första kanalen.
   var _touched = false;
 
-  /// "Tryck NED för mer innehåll" visas tills NED har använts i innehållet.
-  static var _hintDone = false;
+  final _hint = GmDownHint();
 
   static const _popPitch = 340.0 + 32;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_hint.load().then((_) {
+      if (mounted) setState(() {});
+    }));
     GmHome.current = this;
     GuideKey.register(this);
     _manager = context.read<PlaylistManager>();
@@ -397,7 +400,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
   }
 
   KeyEventResult _vertical(int step) {
-    if (step > 0 && _zone != _Zone.rail) _hintDone = true;
+    if (step > 0 && _zone != _Zone.rail) _hint.done();
     switch (_zone) {
       case _Zone.rail:
         _railIndex = (_railIndex + step).clamp(0, gmRailItems.length - 1);
@@ -651,21 +654,24 @@ class _GmLiveHomeState extends State<GmLiveHome>
               Positioned(
                 left: 140,
                 right: 0,
-                top: 528,
-                height: 140,
+                top: 484,
+                height: 196,
                 child: _channelRow(now),
               ),
               Positioned(
                 left: 140,
                 right: 0,
-                top: 690,
+                top: 698,
                 child: _popularRow(now),
               ),
-              if (!_hintDone && _popular.isNotEmpty && _notice == null)
+              if (_popular.isNotEmpty &&
+                  _notice == null &&
+                  _hint.show(GmProfiles.active?.id,
+                      visible: ModalRoute.of(context)?.isCurrent ?? true))
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: 18,
+                  bottom: 10,
                   child: Text('Tryck NED för mer innehåll',
                       textAlign: TextAlign.center,
                       style: gmStyle(19, color: gmMuted)),
@@ -886,7 +892,7 @@ class _HeroShade extends StatelessWidget {
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
               colors: [gmBg, Color(0xE006101A), Color(0x0006101A)],
-              stops: [.34, .5, .72],
+              stops: [.38, .55, .77],
             ),
           ),
         ),

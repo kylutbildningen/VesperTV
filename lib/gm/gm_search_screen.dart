@@ -402,7 +402,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
         Padding(
           padding: const EdgeInsets.only(left: 20),
           child: SizedBox(
-            height: r.isChannels ? 144 : 290,
+            height: r.isChannels ? 200 : 290,
             child: ClipRect(
               child: OverflowBox(
                 alignment: Alignment.topLeft,

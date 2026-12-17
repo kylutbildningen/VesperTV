@@ -690,7 +690,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
           borderRadius: BorderRadius.circular(16)),
       child: Row(children: [
         SizedBox(
-            width: 140,
+            width: 180,
             child: GmLogo(c.logoUrl, name: c.name, height: 92, size: 24)),
         const SizedBox(width: 22),
         Expanded(
@@ -796,7 +796,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           SizedBox(
-              width: 110,
+              width: 150,
               child: GmLogo(c.logoUrl, name: c.name, height: 56, size: 20)),
           const SizedBox(width: 20),
           Expanded(
@@ -897,7 +897,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
       Positioned(
         left: 80,
         right: 80,
-        bottom: 210,
+        bottom: 266,
         child: Row(children: [
           Expanded(
             child: Text(
@@ -916,7 +916,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
         left: 60,
         right: 0,
         bottom: 54,
-        height: 140,
+        height: 196,
         child: ListView.builder(
           controller: _stripWin.controller,
           scrollDirection: Axis.horizontal,
