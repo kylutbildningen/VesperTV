@@ -181,8 +181,11 @@ void main() {
 
   test('heron: bilden utan text först, affischer aldrig', () {
     const a = 'http://dtil.tmsimg.com/assets/p17416_v_h8_ba.jpg?w=960&h=540';
-    expect(gmHeroImages(a),
-        ['http://dtil.tmsimg.com/assets/p17416_i_h9_aa.jpg?w=1440&h=1080', a]);
+    expect(gmHeroImages(a), [
+      for (final v in ['h9_aa', 'h9_ab', 'h11_aa'])
+        'http://dtil.tmsimg.com/assets/p17416_i_$v.jpg?w=1440&h=1080',
+      a
+    ]);
     const i = 'http://dtil.tmsimg.com/assets/p186860_i_h8_ab.jpg?w=960&h=540';
     expect(gmHeroImages(i), [i]);
     const g = 'http://dtil.tmsimg.com/assets/GNLZZGG003VMG8Z.jpg?w=960&h=540';
