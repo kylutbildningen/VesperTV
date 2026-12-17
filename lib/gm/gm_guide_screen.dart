@@ -691,12 +691,14 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
         decoration: BoxDecoration(
             color: rowFocused ? gmChipSolid : gmPanel,
             borderRadius: BorderRadius.circular(8)),
-        child: Row(children: [
-          Expanded(
-              child: GmGuideChannel(
-                  number: c.number, name: c.name, logoUrl: c.logoUrl)),
+        child: Stack(clipBehavior: Clip.none, children: [
+          GmGuideChannel(number: c.number, name: c.name, logoUrl: c.logoUrl),
           if (GmChannels.enabled && GmChannels.isFavorite(c))
-            const Icon(Icons.star_rounded, size: 20, color: gmFocusYellow),
+            const Positioned(
+              top: -6,
+              right: -8,
+              child: Icon(Icons.star_rounded, size: 18, color: gmFocusYellow),
+            ),
         ]),
       ),
       Expanded(child: ClipRect(child: Stack(children: cells))),

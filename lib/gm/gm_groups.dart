@@ -497,9 +497,6 @@ class _GmGroupsScreenState extends State<GmGroupsScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: gmStyle(25, weight: FontWeight.w600, color: color))),
-          if (focused)
-            Text('◀ ▲   ▼ ▶',
-                style: gmStyle(20, weight: FontWeight.w700, color: gmInk)),
         ]),
       ),
     );
