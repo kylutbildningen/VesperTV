@@ -29,7 +29,7 @@ const Map<String, String> kGmEn = {
   'nav.ppv': 'PPV',
   'nav.konto': 'Account',
   'nav.installningar': 'Settings',
-  'nav.switchNamed': '{name} · switch profile',
+  'nav.switchProfile': 'Switch profile',
   // Länder
   'region.SE': 'Sweden',
   'region.ES': 'Spain',

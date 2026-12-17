@@ -369,6 +369,7 @@ class GmRail extends StatelessWidget {
           duration: time,
           child: Text(text,
               softWrap: false,
+              overflow: TextOverflow.ellipsis,
               style: gmStyle(24,
                   weight: strong ? FontWeight.w700 : FontWeight.w500,
                   color: color)),
@@ -430,11 +431,22 @@ class GmRail extends StatelessWidget {
                                   name.substring(0, 1).toUpperCase(),
                               style: gmStyle(24, weight: FontWeight.w700)),
                         ),
-                        label(
-                            focused == i
-                                ? gt('nav.switchNamed', {'name': name})
-                                : name,
-                            strong: true),
+                        // Namnet och hjälpraden får var sin rad, så att de ryms i
+                        // rutan på alla språk.
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              label(name, strong: true),
+                              if (focused == i)
+                                Text(gt('nav.switchProfile'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: gmStyle(17, color: gmMuted)),
+                            ],
+                          ),
+                        ),
                       ]),
                     ),
                   )

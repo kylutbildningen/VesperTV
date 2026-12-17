@@ -29,7 +29,7 @@ const Map<String, String> kGmSv = {
   'nav.ppv': 'PPV',
   'nav.konto': 'Konto',
   'nav.installningar': 'Inställningar',
-  'nav.switchNamed': '{name} · byt profil',
+  'nav.switchProfile': 'Byt profil',
   // Länder
   'region.SE': 'Sverige',
   'region.ES': 'Spanien',

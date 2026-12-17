@@ -29,7 +29,7 @@ const Map<String, String> kGmEs = {
   'nav.ppv': 'PPV',
   'nav.konto': 'Cuenta',
   'nav.installningar': 'Ajustes',
-  'nav.switchNamed': '{name} · cambiar perfil',
+  'nav.switchProfile': 'Cambiar perfil',
   // Länder
   'region.SE': 'Suecia',
   'region.ES': 'España',
