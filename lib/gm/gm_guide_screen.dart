@@ -653,22 +653,8 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
         decoration: BoxDecoration(
             color: rowFocused ? gmChipSolid : gmPanel,
             borderRadius: BorderRadius.circular(8)),
-        child: Row(children: [
-          SizedBox(
-              width: 44,
-              child: Text(c.number?.toString() ?? '',
-                  style: gmStyle(18, color: gmDim))),
-          SizedBox(
-              width: 96,
-              height: 40,
-              child: GmImage(c.logoUrl, fit: BoxFit.contain, cacheWidth: 192)),
-          const SizedBox(width: 10),
-          Expanded(
-              child: Text(c.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: gmStyle(19, weight: FontWeight.w600))),
-        ]),
+        child:
+            GmGuideChannel(number: c.number, name: c.name, logoUrl: c.logoUrl),
       ),
       Expanded(child: ClipRect(child: Stack(children: cells))),
     ]);
@@ -783,4 +769,38 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
       ),
     );
   }
+}
+
+/// Kanalen längst till vänster i tablåraden: nummer, logga (annars namnet som
+/// textlogga) och namn.
+class GmGuideChannel extends StatelessWidget {
+  const GmGuideChannel(
+      {super.key,
+      required this.number,
+      required this.name,
+      required this.logoUrl});
+  final int? number;
+  final String name;
+  final String? logoUrl;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        SizedBox(
+            width: 44,
+            child: Text(number?.toString() ?? '',
+                style: gmStyle(18, color: gmDim))),
+        SizedBox(
+            width: 96,
+            height: 40,
+            child: GmImage(logoUrl,
+                fit: BoxFit.contain,
+                cacheWidth: 192,
+                fallback: GmTextLogo(name))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: Text(name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: gmStyle(19, weight: FontWeight.w600))),
+      ]);
 }

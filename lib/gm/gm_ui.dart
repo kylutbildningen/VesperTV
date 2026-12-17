@@ -646,6 +646,49 @@ class GmLogo extends StatelessWidget {
   }
 }
 
+/// Kanalnamnet som textlogga i en liten ruta, samma stil som [GmLogo] på
+/// kanalkorten: bryts på två rader och krymper tills hela ord ryms.
+class GmTextLogo extends StatelessWidget {
+  const GmTextLogo(this.name, {super.key, this.size = 24});
+  final String name;
+  final double size;
+
+  static const minSize = 10.0;
+
+  static TextStyle _style(double size) =>
+      gmStyle(size, weight: FontWeight.w800, height: 1.1);
+
+  /// Största storleken, högst [max], där namnet ryms i [box] utan delade ord.
+  static double fit(String name, Size box, double max) {
+    for (var size = max; size > minSize; size--) {
+      final p = TextPainter(
+        text: TextSpan(text: name, style: _style(size)),
+        textDirection: TextDirection.ltr,
+        maxLines: 2,
+      )..layout(maxWidth: box.width);
+      // minIntrinsicWidth är det längsta ordet
+      final ok = !p.didExceedMaxLines &&
+          p.height <= box.height &&
+          p.minIntrinsicWidth <= box.width;
+      p.dispose();
+      if (ok) return size;
+    }
+    return minSize;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) => Center(
+          child: Text(name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              textScaler: TextScaler.noScaling,
+              style: _style(fit(name, box.biggest, size))),
+        ),
+      );
+}
+
 String gmTwo(int v) => v.toString().padLeft(2, '0');
 
 /// 19:30
