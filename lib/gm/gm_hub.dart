@@ -230,6 +230,51 @@ class GmHub {
     return false;
   }
 
+  /// Guidens kanal-id -> tiderna då kanalen bara visar en platshållare
+  /// ("Sändningsuppehåll"). Hubben avgör vad som är en platshållare.
+  Map<String, List<(DateTime, DateTime)>> _offAir = const {};
+  DateTime? _offAirAt;
+
+  bool isOffAir(String epgId, DateTime t) =>
+      _offAir[epgId]?.any((w) => !t.isBefore(w.$1) && t.isBefore(w.$2)) ??
+      false;
+
+  /// Hämtar tiderna, högst var tionde minut. Sant om de är nya. Svarar inte
+  /// hubben gäller de förra.
+  Future<bool> loadOffAir() async {
+    final at = _offAirAt, now = DateTime.now();
+    if (!enabled ||
+        (at != null && now.difference(at) < const Duration(minutes: 10))) {
+      return false;
+    }
+    _offAirAt = now;
+    try {
+      final res = await gmHttp
+          .get(Uri.parse('${await base()}/out/lineup.json'))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return false;
+      _offAir = parseOffAir(
+          jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Map<String, List<(DateTime, DateTime)>> parseOffAir(
+      Map<String, dynamic> lineup) {
+    DateTime at(num s) => DateTime.fromMillisecondsSinceEpoch(s.toInt() * 1000);
+    return {
+      for (final c in (lineup['channels'] as List? ?? const []))
+        if (c case {'id': final String id, 'off_air': final List<dynamic> raw}
+            when id.isNotEmpty && raw.isNotEmpty)
+          id: [
+            for (final w in raw)
+              if (w case [final num a, final num b]) (at(a), at(b)),
+          ],
+    };
+  }
+
   Future<GmSports> sports({bool force = false}) async {
     final cached = _sports;
     final region = GmRegion.choice;

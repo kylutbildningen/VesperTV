@@ -193,15 +193,6 @@ final _livePrefix = RegExp(
   return (title.substring(m.end), true);
 }
 
-final _offAir = RegExp(
-    r'^\s*(?:sändningsuppehåll|programuppehåll|uppehåll|ingen sändning|'
-    r'inget program|sändningen är slut|sin emisión|sin programación|'
-    r'fin de emisión|cierre(?: de emisión)?|no programmes?|off air)\s*[.!]?\s*$',
-    caseSensitive: false);
-
-/// Guidens platshållare när kanalen inte sänder något.
-bool gmIsOffAir(String title) => _offAir.hasMatch(title);
-
 /// Bilderna till heron i den ordning de ska provas: bred och utan text först.
 ///
 /// Guidens bilder från Gracenote har oftast titeln inbränd

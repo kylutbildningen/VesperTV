@@ -33,6 +33,7 @@ import 'gm_ai.dart';
 import 'gm_data.dart';
 import 'gm_guide_screen.dart';
 import 'gm_hint.dart';
+import 'gm_hub.dart';
 import 'gm_kids_screen.dart';
 import 'gm_login_screen.dart';
 import 'gm_play.dart';
@@ -104,7 +105,11 @@ class _GmLiveHomeState extends State<GmLiveHome>
     _manager.addListener(_changed);
     _epg.addListener(_changed);
     _epg.guideRowsLoaded.addListener(_changed);
-    _minute = Timer.periodic(const Duration(seconds: 30), (_) => _recompute());
+    _minute = Timer.periodic(const Duration(seconds: 30), (_) {
+      _recompute();
+      _loadOffAir();
+    });
+    _loadOffAir();
     unawaited(GmPopular.instance.load().then((_) => _recompute()));
     unawaited(_manager.ensureLiveChannelsLoaded().then((_) => _recompute()));
     _recompute(notify: false);
@@ -115,6 +120,11 @@ class _GmLiveHomeState extends State<GmLiveHome>
     Timer(const Duration(seconds: 12), _refreshList);
     WidgetsBinding.instance.addPostFrameCallback((_) => _startup());
   }
+
+  /// Vilka kanaler som bara visar en platshållare, för Populärt.
+  void _loadOffAir() => unawaited(GmHub.instance.loadOffAir().then((isNew) {
+        if (isNew) _recompute();
+      }));
 
   /// Profilvalet först, sedan Hem (eller Barn). Svarar inte hubben visas
   /// Live-start som förut.

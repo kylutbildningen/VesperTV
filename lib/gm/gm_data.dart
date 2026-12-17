@@ -12,7 +12,7 @@ import '../models/channel.dart';
 import '../models/epg_program.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
-import 'gm_epg_extra.dart';
+import 'gm_hub.dart';
 import 'gm_region.dart';
 
 /// Avdelningarna i menyraden som väljer kanaler.
@@ -177,10 +177,10 @@ class GmPopular {
 }
 
 /// Kanalen sänder ett program nu, inte en platshållare som
-/// "Sändningsuppehåll".
+/// "Sändningsuppehåll" (hubben håller reda på dem).
 bool gmOnAir(EpgService epg, Channel c) {
   final p = epg.getCurrentProgram(c.epgId);
-  return p != null && !gmIsOffAir(p.title);
+  return p != null && !GmHub.instance.isOffAir(c.epgId, DateTime.now());
 }
 
 /// Ett kort i raden under kanalerna: ett program på en kanal, pågående

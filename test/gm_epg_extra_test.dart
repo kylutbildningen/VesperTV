@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nox_iptv/gm/gm_epg_extra.dart';
+import 'package:nox_iptv/gm/gm_hub.dart';
 import 'package:nox_iptv/services/epg_database.dart';
 import 'package:nox_iptv/services/xmltv_parser.dart';
 import 'package:nox_iptv/utils/alpha_build.dart';
@@ -150,16 +151,24 @@ void main() {
     }
   });
 
-  test('platshållare', () {
-    for (final t in [
-      'Sändningsuppehåll',
-      'Ingen sändning',
-      'Programuppehåll'
-    ]) {
-      expect(gmIsOffAir(t), isTrue);
-    }
-    expect(gmIsOffAir('Uppehåll i Paris'), isFalse);
-    expect(gmIsOffAir('Hemmagympa'), isFalse);
+  test('platshållartiderna kommer från hubben', () {
+    DateTime at(int s) => DateTime.fromMillisecondsSinceEpoch(s * 1000);
+    final m = GmHub.parseOffAir({
+      'channels': [
+        {
+          'id': 'a',
+          'off_air': [
+            [1000, 2000]
+          ]
+        },
+        {'id': 'b', 'off_air': <dynamic>[]},
+        {'id': 'c'},
+      ]
+    });
+    expect(m, {
+      'a': [(at(1000), at(2000))]
+    });
+    expect(GmHub.instance.isOffAir('a', at(1500)), isFalse); // inget hämtat
   });
 
   test('typ och genre', () {
