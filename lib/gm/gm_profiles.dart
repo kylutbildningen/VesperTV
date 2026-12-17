@@ -14,6 +14,7 @@ import '../l10n/gm/gm_l10n.dart';
 import '../l10n/l10n.dart';
 import '../utils/constants.dart';
 import 'gm_auth.dart';
+import 'gm_groups.dart';
 import 'gm_hub.dart';
 import 'gm_region.dart';
 import 'gm_tracks.dart';
@@ -126,6 +127,7 @@ class GmProfiles {
       _tell(before);
       unawaited(_speak());
     }
+    unawaited(GmChannels.load());
   }
 
   static Map<String, dynamic> _body(http.Response res) {
@@ -153,6 +155,7 @@ class GmProfiles {
         final saved = (await SharedPreferences.getInstance()).getInt(_key);
         active = all.where((p) => p.id == saved).firstOrNull;
         _tell(null);
+        unawaited(GmChannels.load());
         await _speak();
       }
       return true;
@@ -165,6 +168,8 @@ class GmProfiles {
   static Future<void> select(GmProfile p) async {
     final before = active;
     active = p;
+    await GmChannels.load(fetch: false);
+    unawaited(GmChannels.load());
     _tell(before);
     await (await SharedPreferences.getInstance()).setInt(_key, p.id);
     await _speak();
@@ -199,5 +204,6 @@ class GmProfiles {
         .delete(Uri.parse('${await GmHub.base()}/vod/profiles/$id'))
         .timeout(const Duration(seconds: 10));
     _set(_body(res)['profiles']);
+    await GmChannels.forget(id);
   }
 }

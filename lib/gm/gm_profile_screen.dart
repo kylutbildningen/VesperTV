@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/gm/gm_l10n.dart';
+import 'gm_groups.dart';
 import 'gm_profiles.dart';
 import 'gm_region.dart';
 import 'gm_tracks.dart';
@@ -163,9 +164,28 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
         0 || 1 || 2 => 10,
         3 => 2,
         4 => GmProfiles.colors.length,
-        5 => GmRegion.choices.length > 1 ? 2 : 1,
+        5 => _options.length,
         _ => row < _last ? 1 : _buttons.length,
       };
+
+  /// Raden med barnprofil, region och "Visa grupper".
+  List<String> get _options => [
+        'kids',
+        if (GmRegion.choices.length > 1) 'region',
+        if (_edit?.id != null && !_edit!.kids) 'groups',
+      ];
+
+  /// Grupperna hör till regionen som är sparad.
+  Future<void> _openGroups(_Edit e) async {
+    final p = _all.where((p) => p.id == e.id).firstOrNull;
+    if (p == null || p.region != e.region || p.kids != e.kids) {
+      setState(() => _notice = gt('profile.saveFirst'));
+      return;
+    }
+    await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => GmGroupsScreen(profile: p)));
+    if (mounted) _focus.requestFocus();
+  }
 
   static final _last = 6 + GmLang.rows.length;
 
@@ -209,12 +229,15 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
         case 4:
           e.color = GmProfiles.colors[_col];
         case 5:
-          if (_col == 0) {
-            e.kids = !e.kids;
-            if (e.kids) e.region = GmRegion.account.first;
-          } else if (!e.kids) {
-            final all = GmRegion.choices;
-            e.region = all[(all.indexOf(e.region) + 1) % all.length];
+          switch (_options[_col]) {
+            case 'kids':
+              e.kids = !e.kids;
+              if (e.kids) e.region = GmRegion.account.first;
+            case 'region' when !e.kids:
+              final all = GmRegion.choices;
+              e.region = all[(all.indexOf(e.region) + 1) % all.length];
+            case 'groups':
+              unawaited(_openGroups(e));
           }
         default:
           final b = _buttons[_col];
@@ -512,13 +535,19 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
             ]),
             const SizedBox(height: 18),
             Row(children: [
-              _key(e.kids ? gt('profile.kidsYes') : gt('profile.kidsNo'),
-                  at(5, 0),
-                  width: 440),
-              if (GmRegion.choices.length > 1)
-                _key(gt('profile.region', {'region': GmRegion.name(e.region)}),
-                    at(5, 1),
-                    width: 376),
+              for (final (i, o) in _options.indexed)
+                _key(
+                    switch (o) {
+                      'kids' =>
+                        gt(e.kids ? 'profile.kidsYes' : 'profile.kidsNo'),
+                      'region' => gt('profile.region',
+                          {'region': GmRegion.name(e.region)}),
+                      _ => gt('groups.title'),
+                    },
+                    at(5, i),
+                    width: e.kids
+                        ? (i == 0 ? 440 : 376)
+                        : (824 - 8 * (_options.length - 1)) / _options.length),
             ]),
             const SizedBox(height: 14),
             for (var i = 0; i < GmLang.rows.length; i++)

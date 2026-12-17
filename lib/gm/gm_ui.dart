@@ -528,7 +528,9 @@ class GmChannelCard extends StatelessWidget {
       required this.now,
       required this.focused,
       this.playing = false,
-      this.onTap});
+      this.favorite = false,
+      this.onTap,
+      this.onHold});
   final Channel channel;
   final EpgProgram? program;
   final EpgProgram? next;
@@ -537,7 +539,11 @@ class GmChannelCard extends StatelessWidget {
 
   /// Kanalen som visas just nu (spelarens kanalremsa).
   final bool playing;
+
+  /// Stjärna vid kanalnumret.
+  final bool favorite;
   final VoidCallback? onTap;
+  final VoidCallback? onHold;
 
   static const width = 250.0;
   static const height = 172.0;
@@ -555,6 +561,7 @@ class GmChannelCard extends StatelessWidget {
     final n = next;
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onHold,
       child: Container(
         width: width,
         height: height,
@@ -577,8 +584,16 @@ class GmChannelCard extends StatelessWidget {
                 Positioned(
                   right: 0,
                   top: 1,
-                  child: Text(channel.number?.toString() ?? '',
-                      style: gmStyle(16, color: gmDim, height: 1.1)),
+                  child: Row(children: [
+                    if (favorite)
+                      const Padding(
+                        padding: EdgeInsets.only(right: 4),
+                        child: Icon(Icons.star_rounded,
+                            size: 18, color: gmFocusYellow),
+                      ),
+                    Text(channel.number?.toString() ?? '',
+                        style: gmStyle(16, color: gmDim, height: 1.1)),
+                  ]),
                 ),
                 if (playing)
                   Positioned(

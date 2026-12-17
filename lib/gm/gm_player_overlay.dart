@@ -5,7 +5,8 @@
 //
 //   Banner när en kanal startar eller byts (logga, namn och nummer, pågående
 //   program, förlopp, tid kvar och sluttid, nästa program).
-//   Pil ner: kanalraden längst ned, höger/vänster bläddrar, OK byter kanal.
+//   Pil ner: kanalraden längst ned, höger/vänster bläddrar, OK byter kanal,
+//   håll inne OK = favorit. Pil upp därifrån: gruppraden, sedan tablån.
 //   Pil upp: kanalens tablå som stora kort, höger/vänster bläddrar i tiden,
 //   OK på pågående = börja om, på sänt = catch-up, på kommande = starttid.
 //   OK en gång till på bannern: Info (ström, buffert, källa).
@@ -31,6 +32,7 @@ import '../utils/video_fit.dart';
 import '../widgets/player_controls.dart';
 import 'gm_ai.dart';
 import 'gm_data.dart';
+import 'gm_groups.dart';
 import 'gm_region.dart';
 import 'gm_tracks.dart';
 import 'gm_ui.dart';
@@ -84,6 +86,12 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   String? _shownId;
   List<Channel> _channels = const [];
   var _stripIndex = 0;
+
+  // Gruppraden ovanför kanalremsan.
+  List<GmGroup> _groups = const [];
+  var _group = GmChannels.recent;
+  var _onGroups = false;
+  final _hold = GmHoldOk();
   List<EpgProgram> _sched = const [];
   var _schedIndex = 0;
   String? _notice;
@@ -130,6 +138,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     GmHome.players--;
     _playback.removeListener(_onPlayback);
     _epg.guideRowsLoaded.removeListener(_onGuide);
+    _hold.cancel();
     _hide?.cancel();
     _tick?.cancel();
     _seekTimer?.cancel();
@@ -291,12 +300,57 @@ class _GmPlayerViewState extends State<GmPlayerView> {
 
   void _openStrip() {
     _info = false;
+    _onGroups = false;
     _loadChannels();
+    final all = context.read<PlaylistManager>().visibleChannels(category: 'tv');
+    _groups = GmChannels.row(all, region: GmRegion.of(_live));
+    if (_groups.isNotEmpty) {
+      // Den senast valda gruppen om kanalen finns där, annars kanalens egen.
+      bool holds(String id) =>
+          GmChannels.channelsIn(all, id).any((c) => c.id == _live.id);
+      final own = GmChannels.groupOf(_live);
+      _group = GmChannels.group(_groups);
+      if (!holds(_group) && _groups.any((g) => g.id == own)) _group = own;
+      _channels = GmChannels.channelsIn(all, _group);
+    }
+    _mode = _Mode.strip;
+    _stripAt();
+  }
+
+  /// Markerar kanalen som visas, annars den första.
+  void _stripAt() {
     final i = _channels.indexWhere((c) => c.id == _live.id);
     _stripIndex = i < 0 ? 0 : i;
     _stripWin.first = (_stripIndex - 2).clamp(0, 99999);
-    _mode = _Mode.strip;
     _stripWin.show(_stripIndex);
+  }
+
+  void _stepGroup(int by) {
+    final to = GmChannels.step(_groups, _group, by);
+    if (to == null) return;
+    GmChannels.select(to);
+    _group = to;
+    _channels = GmChannels.channelsIn(
+        context.read<PlaylistManager>().visibleChannels(category: 'tv'), to);
+    _stripAt();
+  }
+
+  /// Håll inne OK: lägg till eller ta bort favoriten.
+  Future<void> _favorite(Channel c) async {
+    final text = await GmChannels.toggle(c);
+    if (mounted) _say(text);
+  }
+
+  void _stripOk(Channel c, List<Channel> list) {
+    setState(() {
+      if (c.id == _live.id && !_inCatchup) {
+        _mode = _Mode.banner;
+        _armHide();
+      } else {
+        _playback.zapList = list;
+        _zap(c);
+      }
+    });
   }
 
   void _loadSchedule({bool keep = false}) {
@@ -527,9 +581,13 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   // ---------- Fjärrkontroll ----------
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) {
+      _hold.up(event);
+      return KeyEventResult.ignored;
+    }
     final k = event.logicalKey;
     final ok = gmIsSelectKey(k);
+    if (!ok) _hold.cancel();
     final repeat = event is KeyRepeatEvent;
     final left = k == LogicalKeyboardKey.arrowLeft;
     final right = k == LogicalKeyboardKey.arrowRight;
@@ -561,19 +619,31 @@ class _GmPlayerViewState extends State<GmPlayerView> {
             _mode = _Mode.banner;
             _armHide();
           }
+        case _Mode.strip when _onGroups:
+          if (left) _stepGroup(-1);
+          if (right) _stepGroup(1);
+          if (up && !repeat) _openSchedule();
+          if ((down || ok) && !repeat && _channels.isNotEmpty) {
+            _onGroups = false;
+          }
         case _Mode.strip:
           if (left && _stripIndex > 0) _stripIndex--;
           if (right && _stripIndex < _channels.length - 1) _stripIndex++;
           _stripWin.show(_stripIndex);
-          if (up && !repeat) _openSchedule();
+          if (up && !repeat) {
+            if (_groups.isEmpty) {
+              _openSchedule();
+            } else {
+              _onGroups = true;
+            }
+          }
           if (down && !repeat) _mode = _Mode.none;
           if (ok && !repeat && _channels.isNotEmpty) {
-            final c = _channels[_stripIndex];
-            if (c.id == _live.id && !_inCatchup) {
-              _mode = _Mode.banner;
-              _armHide();
+            final c = _channels[_stripIndex], list = _channels;
+            if (_groups.isEmpty) {
+              _stripOk(c, list);
             } else {
-              _zap(c);
+              _hold.down(() => _stripOk(c, list), () => _favorite(c));
             }
           }
         case _Mode.schedule:
@@ -663,7 +733,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                         Positioned(
                             left: 0,
                             right: 0,
-                            bottom: 340,
+                            bottom: _mode == _Mode.strip ? 400 : 340,
                             child: GmNotice(_notice!)),
                     ]),
                   ),
@@ -908,6 +978,19 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     final c = _channels.isEmpty ? null : _channels[_stripIndex];
     final p = c == null ? null : _epg.getCurrentProgram(c.epgId);
     return [
+      if (_groups.isNotEmpty)
+        Positioned(
+          left: 80,
+          right: 40,
+          bottom: 326,
+          child: GmGroupRow(
+              row: _groups,
+              selected: _group,
+              focused: _onGroups,
+              onTap: (id) => setState(() => _stepGroup(
+                  _groups.indexWhere((g) => g.id == id) -
+                      _groups.indexWhere((g) => g.id == _group)))),
+        ),
       Positioned(
         left: 80,
         right: 80,
@@ -916,13 +999,15 @@ class _GmPlayerViewState extends State<GmPlayerView> {
           Expanded(
             child: Text(
                 c == null
-                    ? ''
+                    ? _group == GmChannels.recent
+                        ? gt('group.recentNone')
+                        : ''
                     : '${c.name}${p == null ? '' : ' · ${p.title} · ${gmLeft(p.stop, now)}'}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: gmStyle(28, weight: FontWeight.w600)),
           ),
-          Text(gt('player.stripHint'),
+          Text(_groups.isEmpty ? '' : gt('player.stripHint'),
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
         ]),
       ),
@@ -939,7 +1024,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
           itemExtent: GmChannelCard.pitch,
           itemBuilder: (context, i) {
             final ch = _channels[i];
-            final focused = i == _stripIndex;
+            final focused = !_onGroups && i == _stripIndex;
             return Align(
               alignment: Alignment.centerLeft,
               child: Transform.scale(
@@ -950,6 +1035,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                     next: _epg.getNextProgram(ch.epgId),
                     now: now,
                     focused: focused,
+                    favorite: GmChannels.enabled && GmChannels.isFavorite(ch),
                     playing: ch.id == _live.id),
               ),
             );

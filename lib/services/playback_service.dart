@@ -61,6 +61,7 @@ import 'usenet_streams.dart';
 import 'connection_check.dart';
 import 'music/music_player.dart';
 import '../gm/gm_data.dart';
+import '../gm/gm_groups.dart';
 import '../utils/alpha_build.dart';
 import 'playback_speed.dart';
 import 'playlist_dns.dart';
@@ -777,7 +778,10 @@ class PlaybackService extends ChangeNotifier {
 
   Future<void> _recordRecentlyPlayed(Channel channel) async {
     if (channel.transientPlayback) return;
-    if (kGmBuild) GmPopular.instance.note(channel); // "Populärt på TV just nu"
+    if (kGmBuild) {
+      GmPopular.instance.note(channel); // "Populärt på TV just nu"
+      GmChannels.note(channel); // "Senast sedda"
+    }
     if (!channel.isLive) {
       unawaited(_storage.setPlayedAt(
           channel.id, DateTime.now().millisecondsSinceEpoch));

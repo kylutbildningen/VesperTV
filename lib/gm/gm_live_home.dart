@@ -7,12 +7,13 @@
 //   underst och nås med TV-ikonen i menyn.
 //
 //   Menyrad till vänster (hubbens grupper som ikoner), valt program uppe till
-//   vänster med programbilden bakom, kanalkort i rad och "Populärt på TV just
-//   nu" underst. Kanaler och program kommer ur Vespers egna listor och guide.
+//   vänster med programbilden bakom, gruppraden (Favoriter, Senast sedda,
+//   profilens grupper) överst, kanalkort i rad och "Populärt på TV just nu"
+//   underst. Kanaler och program kommer ur Vespers egna listor och guide.
 //
 // Fjärrkontroll: en enda fokusnod tar tangenterna och skärmen håller själv
-// reda på var markeringen står (menyrad, kanalrad, populärt). Pekskärm: tryck
-// på ett kort eller en ikon.
+// reda på var markeringen står (menyrad, grupprad, kanalrad, populärt). Håll
+// inne OK på en kanal: favorit. Pekskärm: tryck på ett kort eller en ikon.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ import '../services/playlist_manager.dart';
 import '../services/vesper_ai/vesper_tools.dart' show VesperToolError;
 import 'gm_ai.dart';
 import 'gm_data.dart';
+import 'gm_groups.dart';
 import 'gm_guide_screen.dart';
 import 'gm_hint.dart';
 import 'gm_hub.dart';
@@ -48,7 +50,7 @@ import 'gm_ui.dart';
 import 'gm_vod.dart';
 import 'gm_vod_screen.dart';
 
-enum _Zone { rail, regions, channels, popular }
+enum _Zone { rail, regions, groups, channels, popular }
 
 class GmLiveHome extends StatefulWidget {
   const GmLiveHome({super.key});
@@ -73,6 +75,12 @@ class _GmLiveHomeState extends State<GmLiveHome>
   var _popIndex = 0;
 
   List<Channel> _channels = const [];
+  List<GmGroup> _groups = const [];
+  var _group = GmChannels.recent;
+  final _hold = GmHoldOk();
+
+  /// Profilen och gruppen som kanalraden visar.
+  String? _shown;
   List<GmNowItem> _popular = const [];
   var _hasPlaylists = true;
 
@@ -122,6 +130,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
     unawaited(_manager.ensureLiveChannelsLoaded().then((_) => _recompute()));
     _recompute(notify: false);
     GmRegion.changed.addListener(_regionChanged);
+    GmChannels.changed.addListener(_changed);
     unawaited(_signal.run());
     _listTimer =
         Timer.periodic(const Duration(minutes: 20), (_) => _refreshList());
@@ -214,6 +223,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
     _signal.stop();
     _playback.removeListener(_playbackChanged);
     GmRegion.changed.removeListener(_regionChanged);
+    GmChannels.changed.removeListener(_changed);
+    _hold.cancel();
     GuideKey.unregister(this);
     _manager.removeListener(_changed);
     _epg.removeListener(_changed);
@@ -257,7 +268,20 @@ class _GmLiveHomeState extends State<GmLiveHome>
 
   void _recompute({bool notify = true}) {
     if (!mounted) return;
-    final channels = gmChannelsFor(_manager, _epg, _section);
+    final all = _manager.visibleChannels(category: 'tv');
+    _groups = GmChannels.row(all);
+    _group = GmChannels.group(_groups);
+    final channels = GmChannels.enabled
+        ? GmChannels.channelsIn(all, _group)
+        : gmChannelsFor(_manager, _epg, _section);
+    final shown = '${GmProfiles.active?.id} $_group';
+    if (shown != _shown) {
+      // En annan grupp eller profil: från första kortet.
+      _shown = shown;
+      _chanIndex = 0;
+      _chanWin.show(0);
+      _restart = true;
+    }
     final popular = gmSpotlight(_manager, _epg, _section);
     final was = _focusedChannel?.id;
     if (_restart || !_touched) {
@@ -290,8 +314,13 @@ class _GmLiveHomeState extends State<GmLiveHome>
       _zone = _Zone.channels;
     }
     if (!_touched && channels.isNotEmpty) _zone = _Zone.channels;
+    if (_zone == _Zone.groups && _groups.isEmpty) _zone = _Zone.channels;
     if (_zone == _Zone.channels && channels.isEmpty) {
-      _zone = popular.isEmpty ? _Zone.rail : _Zone.popular;
+      _zone = _groups.isNotEmpty
+          ? _Zone.groups
+          : popular.isEmpty
+              ? _Zone.rail
+              : _Zone.popular;
     } else if (_zone == _Zone.popular && popular.isEmpty) {
       _zone = channels.isEmpty ? _Zone.rail : _Zone.channels;
     }
@@ -339,9 +368,13 @@ class _GmLiveHomeState extends State<GmLiveHome>
   // ---------- Fjärrkontroll ----------
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) {
+      _hold.up(event);
+      return KeyEventResult.ignored;
+    }
     final k = event.logicalKey;
     _touched = true;
+    if (!gmIsSelectKey(k)) _hold.cancel();
     if (k == LogicalKeyboardKey.arrowLeft) return _left();
     if (k == LogicalKeyboardKey.arrowRight) return _right();
     if (k == LogicalKeyboardKey.arrowUp) return _vertical(-1);
@@ -360,6 +393,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
         break;
       case _Zone.regions:
         if (!_stepRegion(-1)) _zone = _Zone.rail;
+      case _Zone.groups:
+        if (!_stepGroup(-1)) _zone = _Zone.rail;
       case _Zone.channels:
         if (_chanIndex > 0) {
           _chanIndex--;
@@ -382,6 +417,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
       case _Zone.rail:
         if (_channels.isNotEmpty) {
           _zone = _Zone.channels;
+        } else if (_groups.isNotEmpty) {
+          _zone = _Zone.groups;
         } else if (_popular.isNotEmpty) {
           _zone = _Zone.popular;
         } else if (GmRegion.tabs.isNotEmpty) {
@@ -389,6 +426,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
         }
       case _Zone.regions:
         _stepRegion(1);
+      case _Zone.groups:
+        _stepGroup(1);
       case _Zone.channels:
         if (_chanIndex < _channels.length - 1) _chanIndex++;
       case _Zone.popular:
@@ -407,8 +446,23 @@ class _GmLiveHomeState extends State<GmLiveHome>
     return true;
   }
 
+  /// Nästa eller förra gruppen. false = redan ytterst.
+  bool _stepGroup(int step) {
+    final to = GmChannels.step(_groups, _group, step);
+    if (to == null) return false;
+    _pickGroup(to);
+    return true;
+  }
+
+  void _pickGroup(String id) {
+    GmChannels.select(id);
+    _recompute(notify: false);
+  }
+
+  /// Ett annat land börjar med sin första grupp.
   void _pickRegion(String code) {
     GmRegion.pickTab(code);
+    GmChannels.select(null);
     _chanIndex = 0;
     _popIndex = 0;
     _chanWin.first = 0;
@@ -423,12 +477,27 @@ class _GmLiveHomeState extends State<GmLiveHome>
       case _Zone.rail:
         _railIndex = (_railIndex + step).clamp(0, gmRailItems.length - 1);
       case _Zone.regions:
-        if (step > 0 && _channels.isNotEmpty) _zone = _Zone.channels;
+        if (step > 0) _zone = _groups.isEmpty ? _Zone.channels : _Zone.groups;
+      case _Zone.groups:
+        if (step < 0 && GmRegion.tabs.isNotEmpty) _zone = _Zone.regions;
+        if (step > 0 && _channels.isNotEmpty) {
+          _zone = _Zone.channels;
+        } else if (step > 0 && _popular.isNotEmpty) {
+          _zone = _Zone.popular;
+        }
       case _Zone.channels:
         if (step > 0 && _popular.isNotEmpty) _zone = _Zone.popular;
-        if (step < 0 && GmRegion.tabs.isNotEmpty) _zone = _Zone.regions;
+        if (step < 0 && _groups.isNotEmpty) {
+          _zone = _Zone.groups;
+        } else if (step < 0 && GmRegion.tabs.isNotEmpty) {
+          _zone = _Zone.regions;
+        }
       case _Zone.popular:
-        if (step < 0 && _channels.isNotEmpty) _zone = _Zone.channels;
+        if (step < 0 && _channels.isNotEmpty) {
+          _zone = _Zone.channels;
+        } else if (step < 0 && _groups.isNotEmpty) {
+          _zone = _Zone.groups;
+        }
     }
     _moved();
     return KeyEventResult.handled;
@@ -439,13 +508,26 @@ class _GmLiveHomeState extends State<GmLiveHome>
       case _Zone.rail:
         _openRail(_railIndex);
       case _Zone.regions:
+      case _Zone.groups:
         if (_channels.isNotEmpty) _zone = _Zone.channels;
         _moved();
       case _Zone.channels:
-        if (_channels.isNotEmpty) _play(_channels[_chanIndex], _channels);
+        if (_channels.isEmpty) return;
+        final c = _channels[_chanIndex], list = _channels;
+        if (GmChannels.enabled) {
+          _hold.down(() => _play(c, list), () => _favorite(c));
+        } else {
+          _play(c, list);
+        }
       case _Zone.popular:
         if (_popular.isNotEmpty) _playItem(_popular[_popIndex]);
     }
+  }
+
+  /// Håll inne OK: lägg till eller ta bort favoriten.
+  Future<void> _favorite(Channel c) async {
+    final text = await GmChannels.toggle(c);
+    if (mounted) _say(text);
   }
 
   void _playItem(GmNowItem item) {
@@ -661,6 +743,20 @@ class _GmLiveHomeState extends State<GmLiveHome>
                         _moved();
                       }),
                 ),
+              if (_groups.isNotEmpty)
+                Positioned(
+                  left: 160,
+                  right: 40,
+                  top: GmRegion.tabs.isEmpty ? 48 : 108,
+                  child: GmGroupRow(
+                      row: _groups,
+                      selected: _group,
+                      focused: _zone == _Zone.groups,
+                      onTap: (id) {
+                        _pickGroup(id);
+                        _moved();
+                      }),
+                ),
               Positioned(
                 left: 160,
                 top: 170,
@@ -775,7 +871,16 @@ class _GmLiveHomeState extends State<GmLiveHome>
   }
 
   Widget _channelRow(DateTime now) {
-    if (_channels.isEmpty) return const SizedBox.shrink();
+    if (_channels.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 20, top: 60),
+        child: Text(
+            _groups.isNotEmpty && _group == GmChannels.recent
+                ? gt('group.recentNone')
+                : '',
+            style: gmStyle(26, color: gmSoft)),
+      );
+    }
     final focusedHere = _zone == _Zone.channels;
     return ListView.builder(
       controller: _chanWin.controller,
@@ -792,6 +897,8 @@ class _GmLiveHomeState extends State<GmLiveHome>
             next: _epg.getNextProgram(c.epgId),
             now: now,
             focused: focused,
+            favorite: GmChannels.enabled && GmChannels.isFavorite(c),
+            onHold: GmChannels.enabled ? () => _favorite(c) : null,
             onTap: () {
               _zone = _Zone.channels;
               _chanIndex = i;

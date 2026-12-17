@@ -5,7 +5,8 @@
 //
 //   Gult = markerat program, turkos = sänt (↺ när kanalen har catch-up),
 //   blått = pågående och kommande, röd nu-linje. Överst dagväljare, "Hoppa
-//   till Live", grupp och kategorier; nederst information om programmet.
+//   till Live", gruppraden (samma som på Live-start) och kategorier; nederst
+//   information om programmet. Håll inne OK på en rad: favorit.
 //   OK på ett sänt program med catch-up spelar det ur arkivet.
 //
 // Rutnätet ritas utan rullningslistor: bara de rader och program som syns
@@ -25,11 +26,12 @@ import '../services/playlist_manager.dart';
 import '../services/viewer_profile_service.dart';
 import 'gm_data.dart';
 import 'gm_epg_extra.dart';
+import 'gm_groups.dart';
 import 'gm_play.dart';
 import 'gm_region.dart';
 import 'gm_ui.dart';
 
-enum _Zone { rail, buttons, pills, grid }
+enum _Zone { rail, buttons, groups, pills, grid }
 
 class GmGuideScreen extends StatefulWidget {
   const GmGuideScreen({super.key, this.initialChannel});
@@ -61,8 +63,9 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
   late var _button = _tabs + 1;
   var _railIndex = gmRailIndexOf('tabla');
   var _pill = 0;
-  String? _group; // null = alla
-  List<String> _groups = const [];
+  var _group = GmChannels.everything;
+  List<GmGroup> _groups = const [];
+  final _hold = GmHoldOk();
   List<Channel> _channels = const [];
   var _row = 0;
   var _top = 0;
@@ -90,6 +93,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     _epg.guideRowsLoaded.addListener(_changed);
     _manager.addListener(_changed);
     GmRegion.changed.addListener(_changed);
+    GmChannels.changed.addListener(_changed);
     _tick = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -97,8 +101,14 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     _focusTime = now;
     _winStart = _floor30(now.subtract(const Duration(minutes: 30)));
     final first = widget.initialChannel;
-    if (first != null && first.group.trim().isNotEmpty) _group = first.group;
+    // Den senast valda gruppen, om kanalen man kom från finns i den.
+    _group = GmChannels.group(
+        GmChannels.row(_manager.visibleChannels(category: 'tv')));
     _loadChannels();
+    if (first != null && !_channels.any((c) => c.id == first.id)) {
+      _group = GmChannels.groupOf(first);
+      _loadChannels();
+    }
     if (first != null) {
       final i = _channels.indexWhere((c) => c.id == first.id);
       if (i >= 0) _row = i;
@@ -112,6 +122,8 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     _epg.guideRowsLoaded.removeListener(_changed);
     _manager.removeListener(_changed);
     GmRegion.changed.removeListener(_changed);
+    GmChannels.changed.removeListener(_changed);
+    _hold.cancel();
     _tick?.cancel();
     _refresh?.cancel();
     _noticeTimer?.cancel();
@@ -138,18 +150,15 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
       DateTime(t.year, t.month, t.day, t.hour, t.minute < 30 ? 0 : 30);
 
   void _loadChannels() {
-    final all = GmRegion.channels(_manager);
-    final groups = <String>[];
-    for (final c in all) {
-      if (c.group.trim().isNotEmpty && !groups.contains(c.group)) {
-        groups.add(c.group);
-      }
-    }
-    _groups = groups;
-    if (_group != null && !groups.contains(_group)) _group = null;
-    var list = _group == null
-        ? all.where((c) => !gmIsRadio(c)).toList()
-        : all.where((c) => c.group == _group).toList();
+    final all = _manager.visibleChannels(category: 'tv');
+    _groups = [
+      ...GmChannels.row(all),
+      const GmGroup(GmChannels.everything),
+    ];
+    if (!_groups.any((g) => g.id == _group)) _group = GmChannels.everything;
+    var list = _group == GmChannels.everything
+        ? GmRegion.channels(_manager).where((c) => !gmIsRadio(c)).toList()
+        : GmChannels.channelsIn(all, _group);
     final cat = _pill == 0 ? null : _cats[_pill];
     if (cat != null) {
       list = list
@@ -206,9 +215,13 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
   // ---------- Fjärrkontroll ----------
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) {
+      _hold.up(event);
+      return KeyEventResult.ignored;
+    }
     final k = event.logicalKey;
     final ok = gmIsSelectKey(k);
+    if (!ok) _hold.cancel();
     if (ok && event is KeyRepeatEvent) return KeyEventResult.handled;
     if (_menuTitle != null) {
       if (k == LogicalKeyboardKey.arrowUp && _menuIndex > 0) _menuIndex--;
@@ -251,16 +264,28 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
         if (dx < 0 && _button == 0) {
           _zone = _Zone.rail;
         } else if (dx != 0) {
-          _button = (_button + dx).clamp(0, _tabs + 2);
+          _button = (_button + dx).clamp(0, _tabs + 1);
           if (_button < _tabs) _pickTab(GmRegion.tabs[_button]);
         }
-        if (dy > 0) _zone = _Zone.pills;
+        if (dy > 0) _zone = _Zone.groups;
         if (ok) _pressButton();
+      case _Zone.groups:
+        if (dx != 0) {
+          final to = GmChannels.step(_groups, _group, dx);
+          if (to != null) {
+            _pickGroup(to);
+          } else if (dx < 0) {
+            _zone = _Zone.rail;
+          }
+        }
+        if (dy < 0) _zone = _Zone.buttons;
+        if (dy > 0) _zone = _Zone.pills;
+        if (ok && _channels.isNotEmpty) _zone = _Zone.grid;
       case _Zone.pills:
         final toRail = dx < 0 && _pill == 0;
         if (toRail) _zone = _Zone.rail;
         if (dx != 0) _pill = (_pill + dx).clamp(0, _cats.length - 1);
-        if (dy < 0) _zone = _Zone.buttons;
+        if (dy < 0) _zone = _Zone.groups;
         if (dy > 0 && _channels.isNotEmpty) _zone = _Zone.grid;
         if (!toRail && (ok || dx != 0)) {
           _row = 0;
@@ -277,7 +302,12 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
           }
         }
         if (dx != 0) _step(dx);
-        if (ok) _activate();
+        final c = _channel;
+        if (ok && c != null && GmChannels.enabled) {
+          _hold.down(_activate, () => _favorite(c));
+        } else if (ok) {
+          _activate();
+        }
     }
     setState(() {});
     return KeyEventResult.handled;
@@ -302,19 +332,32 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     _showTime();
   }
 
+  void _pickGroup(String id) {
+    GmChannels.select(id);
+    _group = id;
+    _row = 0;
+    _top = 0;
+    _loadChannels();
+  }
+
+  /// Håll inne OK: lägg till eller ta bort favoriten.
+  Future<void> _favorite(Channel c) async {
+    final text = await GmChannels.toggle(c);
+    if (mounted) _say(text);
+  }
+
   /// Byter land. En vald grupp blir det nya landets första, "Alla" förblir.
   void _pickTab(String code) {
     if (code == GmRegion.current) return;
     GmRegion.pickTab(code);
-    final grouped = _group != null;
-    _group = null;
+    if (_group != GmChannels.everything) {
+      GmChannels.select(null);
+      _group = GmChannels.group(
+          GmChannels.row(_manager.visibleChannels(category: 'tv')));
+    }
     _row = 0;
     _top = 0;
     _loadChannels();
-    if (grouped && _groups.isNotEmpty) {
-      _group = _groups.first;
-      _loadChannels();
-    }
   }
 
   void _pressButton() {
@@ -351,18 +394,6 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
         _focusTime = now;
         _winStart = _floor30(now.subtract(const Duration(minutes: 30)));
         if (_channels.isNotEmpty) _zone = _Zone.grid;
-      case 2:
-        final names = ['Alla', ..._groups];
-        _openMenu(
-            gt('guide.group'),
-            [for (final n in names) gtData(GmRegion.groupName(n))],
-            _group == null ? 0 : names.indexOf(_group!).clamp(0, 999), (i) {
-          _group = i == 0 ? null : names[i];
-          _row = 0;
-          _top = 0;
-          _loadChannels();
-          if (_channels.isNotEmpty) _zone = _Zone.grid;
-        });
     }
   }
 
@@ -449,18 +480,27 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
             children: [
               Positioned(
                   left: _left,
-                  top: 44,
+                  top: 28,
                   child: Text(gt('nav.tabla'),
                       style: gmStyle(44,
                           weight: FontWeight.w700, color: gmAccent))),
               Positioned(
                   right: 80,
-                  top: 56,
+                  top: 42,
                   child: Text(
                       '${gmDayLabel(_focusTime, now)} · ${gmClock(now)}',
                       style: gmStyle(26, color: gmMuted))),
-              Positioned(left: 360, top: 48, child: _buttons(now)),
-              Positioned(left: _left, top: 132, right: 80, child: _pills()),
+              Positioned(left: 360, top: 34, child: _buttons(now)),
+              Positioned(
+                  left: _left,
+                  top: 94,
+                  right: 40,
+                  child: GmGroupRow(
+                      row: _groups,
+                      selected: _group,
+                      focused: _zone == _Zone.groups,
+                      onTap: (id) => setState(() => _pickGroup(id)))),
+              Positioned(left: _left, top: 154, right: 80, child: _pills()),
               Positioned(
                   left: _gridLeft,
                   top: 212,
@@ -546,8 +586,6 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     final labels = [
       gt('guide.pickDayIs', {'day': gmDayLabel(_focusTime, now)}),
       gt('guide.toLive'),
-      gt('guide.groupIs',
-          {'group': gtData(GmRegion.groupName(_group ?? 'Alla'))}),
     ];
     return Row(children: [
       if (_tabs > 0) ...[
@@ -556,7 +594,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
             onTap: (code) => setState(() => _pickTab(code))),
         const SizedBox(width: 16),
       ],
-      for (var i = 0; i < 3; i++)
+      for (var i = 0; i < labels.length; i++)
         _pillBox(labels[i],
             focused: _zone == _Zone.buttons && _button == _tabs + i)
     ]);
@@ -653,8 +691,13 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
         decoration: BoxDecoration(
             color: rowFocused ? gmChipSolid : gmPanel,
             borderRadius: BorderRadius.circular(8)),
-        child:
-            GmGuideChannel(number: c.number, name: c.name, logoUrl: c.logoUrl),
+        child: Row(children: [
+          Expanded(
+              child: GmGuideChannel(
+                  number: c.number, name: c.name, logoUrl: c.logoUrl)),
+          if (GmChannels.enabled && GmChannels.isFavorite(c))
+            const Icon(Icons.star_rounded, size: 20, color: gmFocusYellow),
+        ]),
       ),
       Expanded(child: ClipRect(child: Stack(children: cells))),
     ]);
