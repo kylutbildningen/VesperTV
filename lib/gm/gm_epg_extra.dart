@@ -213,7 +213,12 @@ List<String> gmHeroImages(String? image) {
       RegExp(r'^(https?://[a-z]+\.tmsimg\.com/assets/p\d+)_([a-z]+)_h\d+_')
           .firstMatch(image);
   if (m == null || m[2] == 'i') return [image];
-  return ['${m[1]}_i_h9_aa.jpg?w=1440&h=1080', image];
+  return [
+    // Den första finns för 94 % av programmen, alla tre täcker 98 %.
+    for (final v in const ['h9_aa', 'h9_ab', 'h11_aa'])
+      '${m[1]}_i_$v.jpg?w=1440&h=1080',
+    image
+  ];
 }
 
 /// Vilken kategori som vinner när ett program har flera.
