@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../services/app_exit.dart';
 import '../services/epg_service.dart';
@@ -87,7 +88,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
       : widget.series
           ? 'series'
           : 'movie';
-  String get _noun => widget.series ? 'serier' : 'filmer';
+  String get _noun => gt(widget.series ? 'vod.series' : 'vod.movies');
 
   @override
   void initState() {
@@ -208,7 +209,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'Katalogen gick inte att hämta från hubben.';
+        _error = gt('vod.catalogFailed');
         _arrange();
         if (_rows.isEmpty) _zone = _Zone.rail;
       });
@@ -247,8 +248,9 @@ class _GmVodScreenState extends State<GmVodScreen> {
     // Utan hubben finns ändå appens egna rader på Hem.
     final all = _all.isEmpty && widget.home
         ? [
-            GmVodRow('tv', 'Pågår nu på TV', const [], const [], type: 'local'),
-            GmVodRow('sport', 'Sport i kväll', const [], const [],
+            GmVodRow('tv', gt('row.onTvNow'), const [], const [],
+                type: 'local'),
+            GmVodRow('sport', gt('row.sportTonight'), const [], const [],
                 type: 'local'),
           ]
         : _all;
@@ -417,11 +419,11 @@ class _GmVodScreenState extends State<GmVodScreen> {
         if (!mounted) return;
         if (!ok) {
           card.inList = !on;
-          _say('Min lista gick inte att ändra.');
+          _say(gt('list.failed'));
         } else {
           _say(on
-              ? '${card.title} ligger i Min lista.'
-              : '${card.title} är borttagen ur Min lista.');
+              ? gt('list.addedTitle', {'title': card.title})
+              : gt('list.removedTitle', {'title': card.title}));
           unawaited(_load());
         }
       });
@@ -486,13 +488,12 @@ class _GmVodScreenState extends State<GmVodScreen> {
           if (GmHub.find(ref, all) case final Channel c) c
     ];
     if (found.isEmpty) {
-      _say('Hittar ingen fungerande kanal för ${e.title} i listan.');
+      _say(gt('sport.noWorking', {'title': e.title}));
       return;
     }
     if (e.stateAt(now) == GmEventState.upcoming &&
         e.start.difference(now) > const Duration(minutes: 15)) {
-      _say('${e.title} börjar ${gmDayLabel(e.start, now).toLowerCase()} '
-          '${gmClock(e.start)} på ${found.first.name}.');
+      _say(gmStartsText(e.title, e.start, now, found.first.name));
       return;
     }
     _playChannel(found.first, found);
@@ -554,7 +555,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
               Positioned(
                   left: _left,
                   top: 50,
-                  child: Text('Hem',
+                  child: Text(gt('nav.hem'),
                       style: gmStyle(30,
                           weight: FontWeight.w600, color: gmMuted))),
             if (card != null)
@@ -574,7 +575,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
                   child: _textHero(
                       svc.heroTitle.isEmpty ? svc.name : svc.heroTitle,
                       '${svc.name} · ${svc.count} $_noun',
-                      'OK visar bara ${svc.name}.')),
+                      gt('vod.okOnly', {'service': svc.name}))),
             if (channel != null)
               Positioned(
                   left: _left,
@@ -607,8 +608,12 @@ class _GmVodScreenState extends State<GmVodScreen> {
                 top: 150,
                 child: Text(
                     _loading
-                        ? 'Hämtar ${widget.home ? 'startsidan' : _noun}…'
-                        : _error ?? 'Inget att visa här just nu.',
+                        ? gt(widget.home
+                            ? 'vod.loadingHome'
+                            : widget.series
+                                ? 'vod.loadingSeries'
+                                : 'vod.loadingMovies')
+                        : _error ?? gt('vod.nothing'),
                     style: gmStyle(28, color: gmSoft)),
               ),
             ..._rowWidgets(now),
@@ -667,7 +672,8 @@ class _GmVodScreenState extends State<GmVodScreen> {
               for (var i = _pillFirst; i < _pills.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
-                  child: _ServicePill(_pills[i].name,
+                  child: _ServicePill(
+                      _pills[i].id.isEmpty ? gt('common.all') : _pills[i].name,
                       selected: (_service ?? '') == _pills[i].id,
                       focused: _zone == _Zone.pills && i == _pill),
                 ),
@@ -807,7 +813,7 @@ class GmVodWideCard extends StatelessWidget {
     final pos = (resume?['pos'] as num?)?.toDouble() ?? 0;
     final dur = (resume?['dur'] as num?)?.toDouble() ?? 0;
     final label = card.isSeries && resume?['label'] != null
-        ? '${card.title} ${resume!['label']}'
+        ? '${card.title} ${gmEpisodeLabel(resume!['label'])}'
         : card.title;
     return SizedBox(
       width: 320,
@@ -929,12 +935,15 @@ class GmVodHero extends StatelessWidget {
   /// "Fortsätt från 47 min", "Fortsätt S2 A5 · 18 min kvar" eller "Spela".
   static String playLabel(GmVodCard card) {
     final r = card.resume;
-    if (r == null) return 'Spela';
+    if (r == null) return gt('play.play');
     if (card.isSeries) {
       final left = card.left;
-      return 'Fortsätt ${r['label']}${left.isEmpty ? '' : ' · $left'}';
+      return gt('play.resumeWhat', {
+        'what': '${gmEpisodeLabel(r['label'])}${left.isEmpty ? '' : ' · $left'}'
+      });
     }
-    return 'Fortsätt från ${gmVodDuration((r['pos'] as num?) ?? 0)}';
+    return gt(
+        'play.resumeFrom', {'time': gmVodDuration((r['pos'] as num?) ?? 0)});
   }
 
   @override
@@ -962,7 +971,7 @@ class GmVodHero extends StatelessWidget {
           GmTag(gmVodQuality(card.quality), bold: true, size: 18),
           const SizedBox(width: 10),
         ],
-        GmTag(card.isSeries ? 'Serie' : 'Film', size: 18),
+        GmTag(gt(card.isSeries ? 'common.series' : 'common.movie'), size: 18),
       ]),
       const SizedBox(height: 12),
       SizedBox(
@@ -980,7 +989,7 @@ class GmVodHero extends StatelessWidget {
               primary: true,
               focused: focusedButton == 0),
           const SizedBox(width: 16),
-          GmVodButton(card.inList ? 'I Min lista' : 'Min lista',
+          GmVodButton(card.inList ? gt('list.inList') : gt('list.name'),
               icon: card.inList ? Icons.check : Icons.add,
               focused: focusedButton == 1),
         ]),
@@ -1077,7 +1086,7 @@ class GmVodPoster extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
             resume != null && card.isSeries
-                ? '${resume['label']} · ${card.title}'
+                ? '${gmEpisodeLabel(resume['label'])} · ${card.title}'
                 : card.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

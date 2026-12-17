@@ -19,7 +19,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
+import '../l10n/gm/gm_l10n.dart';
 import 'gm_hub.dart';
+import 'gm_profiles.dart';
 import 'gm_region.dart';
 
 /// Anrop till hubben: enhetens token går som Authorization: Bearer på
@@ -86,8 +88,8 @@ class GmAuth {
   static String? get expiryBanner {
     final d = daysLeft;
     if (state.value != GmAuthState.signedIn || d == null || d > 7) return null;
-    if (d <= 0) return 'Kontot går ut i dag';
-    return 'Kontot går ut om $d ${d == 1 ? 'dag' : 'dagar'}';
+    if (d <= 0) return gt('account.endsToday');
+    return gtn('account.ends', d);
   }
 
   static Future<void> init() async {
@@ -121,6 +123,7 @@ class GmAuth {
       deviceName = (j['device'] as Map?)?['name'] as String? ?? '';
       expires = DateTime.tryParse(j['expires'] as String? ?? '');
       daysLeft = (j['days_left'] as num?)?.toInt();
+      unawaited(GmProfiles.setAccountLanguage(j['sprak']));
       GmRegion.setAccount([
         for (final r in (j['regions'] as List? ?? const []))
           (r as Map)['code'] as String

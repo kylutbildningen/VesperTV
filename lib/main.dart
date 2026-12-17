@@ -3082,7 +3082,10 @@ class _NoxIptvAppState extends State<NoxIptvApp>
         // The language is part of the key for the same reason:
         // a language change remounts home so every tr() string
         // is rebuilt (General settings pops back here first).
-        final key = ValueKey('${viewerService.active.id}|${L10n.code}');
+        // Vesper GM: the profile sets the language, and its screens rebuild in
+        // place (GmProfiles.onLanguage): a remount would ask "Who's watching?" again.
+        final key = ValueKey(
+            '${viewerService.active.id}|${kGmBuild ? 'gm' : L10n.code}');
         final section = _startupRoutes.takeRootSection();
         // V-Musik settings > App > Music only: V-Musik is the root.
         if (AppPreferences.musicOnly) {

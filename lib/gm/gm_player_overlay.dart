@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
 import '../services/app_preferences.dart';
@@ -218,7 +219,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     return [
       [
         _quality,
-        if (fps > 0) '${fps.round()} b/s',
+        if (fps > 0) gt('info.fps', {'n': fps.round()}),
         if (_hub['raw'] == true) 'RAW'
       ].join(' '),
       // Upplösningen står redan först.
@@ -228,20 +229,20 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   }
 
   String get _source => ((_hub['variant'] as num?) ?? 0) > 0
-      ? 'Källa ${_hub['variant']} av ${_hub['variants']}'
+      ? gt('info.sourceOf', {'n': _hub['variant'], 'total': _hub['variants']})
       : '';
 
   Widget _infoPanel() => GmInfoPanel([
-        ('Kanal', _live.name),
+        (gt('common.channel'), _live.name),
         ...gmInfoRows(_stats, _rate, _caps),
         (
-          'Uppmätt',
+          gt('info.measured'),
           ((_hub['kbps'] as num?) ?? 0) > 0
-              ? '${gmRate(_hub['kbps'] as num)} (hubbens mätning)'
+              ? gt('info.measuredValue', {'rate': gmRate(_hub['kbps'] as num)})
               : ''
         ),
         (
-          'Källa',
+          gt('info.source'),
           [_source, if (_hub['raw'] == true) 'RAW']
               .where((x) => x.isNotEmpty)
               .join(' · ')
@@ -344,14 +345,13 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     final p = _sched[_schedIndex];
     final now = DateTime.now();
     if (p.start.isAfter(now)) {
-      _say('${p.title} börjar ${gmDayLabel(p.start, now).toLowerCase()} '
-          '${gmClock(p.start)}.');
+      _say(gmStartsText(p.title, p.start, now));
       return;
     }
     if (!gmCanCatchup(c, p, now)) {
       _say(c.hasCatchup
-          ? 'Programmet är äldre än kanalens arkiv (${c.catchupDays} dagar).'
-          : '${c.name} har ingen catch-up.');
+          ? gtn('catchup.tooOld', c.catchupDays)
+          : gt('catchup.noneFor', {'channel': c.name}));
       return;
     }
     _mode = _Mode.banner;
@@ -516,7 +516,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
   void _startOver() {
     final p = gmProgramAt(_epg, _live, _seekTo ?? _playhead);
     if (p == null) {
-      _say('Ingen programtid att börja om från.');
+      _say(gt('player.noStart'));
       return;
     }
     _seekTo = null;
@@ -713,7 +713,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                 const GmTag.live(size: 16),
             ]),
             const SizedBox(height: 6),
-            Text(p?.title ?? 'Ingen programinformation',
+            Text(p?.title ?? gt('epg.noInfo'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: gmStyle(34, weight: FontWeight.w700, color: gmAccent)),
@@ -723,17 +723,23 @@ class _GmPlayerViewState extends State<GmPlayerView> {
               const SizedBox(height: 10),
               Text(
                   '${gmClock(p.start)} – ${gmClock(p.stop)} · '
-                  '${gmLeft(p.stop, now)} · slutar ${gmClock(p.stop)}',
+                  '${gmLeft(p.stop, now)} · '
+                  '${gt('time.ends', {'time': gmClock(p.stop)})}',
                   style: gmStyle(22, color: gmSoft)),
             ],
             if (p != null && _inCatchup)
               Text(
-                  'Sändes ${gmDayLabel(p.start, now).toLowerCase()} '
-                  '${gmClock(p.start)} – ${gmClock(p.stop)} · OK pausar',
+                  gt('player.airedOk', {
+                    'day': gmDayInText(p.start, now),
+                    'from': gmClock(p.start),
+                    'to': gmClock(p.stop)
+                  }),
                   style: gmStyle(22, color: gmSoft)),
             if (next != null) ...[
               const SizedBox(height: 6),
-              Text('Nästa: ${gmClock(next.start)} ${next.title}',
+              Text(
+                  gt('player.next',
+                      {'time': gmClock(next.start), 'title': next.title}),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: gmStyle(22, color: gmDim)),
@@ -747,13 +753,13 @@ class _GmPlayerViewState extends State<GmPlayerView> {
         ),
         const SizedBox(width: 20),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text('▲ TABLÅ',
+          Text(gt('player.upGuide'),
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
           const SizedBox(height: 10),
-          Text('▼ KANALER',
+          Text(gt('player.downChannels'),
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
           const SizedBox(height: 10),
-          Text('OK INFO',
+          Text(gt('player.okInfo'),
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
         ]),
       ]),
@@ -771,9 +777,9 @@ class _GmPlayerViewState extends State<GmPlayerView> {
     final stop = p?.stop ?? at.add(const Duration(minutes: 30));
     final behind = now.difference(at);
     final lag = behind.inMinutes >= 60
-        ? '−${behind.inHours} tim ${behind.inMinutes % 60} min'
+        ? '−${gmMinutes(behind.inMinutes)}'
         : behind.inMinutes >= 1
-            ? '−${behind.inMinutes} min'
+            ? '−${gmMinutes(behind.inMinutes)}'
             : '−${behind.inSeconds} s';
     final frac = gmProgressOf(start, stop, at);
     // Var live ligger på stapeln (om programmet pågår än).
@@ -811,26 +817,29 @@ class _GmPlayerViewState extends State<GmPlayerView> {
           const SizedBox(width: 12),
           GmTag(
               _seekTo != null
-                  ? 'Spolar'
+                  ? gt('player.seeking')
                   : _playing
-                      ? '▶ Spelar'
+                      ? gt('player.playing')
                       : _loading
-                          ? 'Laddar'
-                          : '❚❚ Pausad',
+                          ? gt('player.loading')
+                          : gt('player.paused'),
               size: 17),
           const SizedBox(width: 12),
           Text(
               p == null
-                  ? '$lag efter live'
-                  : '${gmVodDuration(stop.difference(at).inSeconds)} kvar · '
-                      'slutar ${gmEnds(stop.difference(at), now: now)}',
+                  ? gt('player.behindLive', {'lag': lag})
+                  : gt('time.leftEnds', {
+                      'left': gmVodDuration(stop.difference(at).inSeconds),
+                      'time': gmEnds(stop.difference(at), now: now)
+                    }),
               style:
                   gmStyle(24, weight: FontWeight.w700, color: gmFocusYellow)),
         ]),
         const SizedBox(height: 12),
         Row(children: [
           Expanded(child: GmBadges(_badges)),
-          Text('$lag efter live', style: gmStyle(20, color: gmMuted)),
+          Text(gt('player.behindLive', {'lag': lag}),
+              style: gmStyle(20, color: gmMuted)),
         ]),
         const SizedBox(height: 12),
         Row(children: [
@@ -875,15 +884,20 @@ class _GmPlayerViewState extends State<GmPlayerView> {
         ]),
         const SizedBox(height: 14),
         Row(children: [
-          button(0, 'Börja om'),
+          button(0, gt('play.startOver')),
           // Catch-up ligger alltid efter live; knappen finns bara här.
-          if (behind > const Duration(seconds: 90)) button(1, 'Till live'),
-          button(2, 'Info'),
-          const Spacer(),
-          Text(
-              '${gmDayLabel(at, now)} ${gmClock(at)}   ◀ ▶ spola   OK paus   '
-              '▼ knappar',
-              style: gmStyle(19, weight: FontWeight.w600, color: gmDim)),
+          if (behind > const Duration(seconds: 90))
+            button(1, gt('player.toLive')),
+          button(2, gt('player.info')),
+          Expanded(
+            child: Text(
+                '${gmDayLabel(at, now)} ${gmClock(at)}   '
+                '${gt('player.catchupHint')}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: gmStyle(19, weight: FontWeight.w600, color: gmDim)),
+          ),
         ]),
       ]),
     );
@@ -908,7 +922,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
                 overflow: TextOverflow.ellipsis,
                 style: gmStyle(28, weight: FontWeight.w600)),
           ),
-          Text('▲ TABLÅ   OK: byt kanal',
+          Text(gt('player.stripHint'),
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
         ]),
       ),
@@ -953,7 +967,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
         Positioned(
             left: 80,
             bottom: 120,
-            child: Text('Ingen tablå för ${c.name}.',
+            child: Text(gt('epg.noneFor', {'channel': c.name}),
                 style: gmStyle(28, weight: FontWeight.w600))),
       ];
     }
@@ -968,10 +982,10 @@ class _GmPlayerViewState extends State<GmPlayerView> {
         bottom: 316,
         child: Row(children: [
           Expanded(
-            child: Text('${c.name} · tablå',
+            child: Text(gt('player.scheduleOf', {'channel': c.name}),
                 style: gmStyle(28, weight: FontWeight.w600)),
           ),
-          Text('◀ ▶ bläddra   ▼ KANALER',
+          Text(gt('player.scheduleHint'),
               style: gmStyle(19, weight: FontWeight.w700, color: gmDim)),
         ]),
       ),
@@ -1034,8 +1048,8 @@ class _SchedCard extends StatelessWidget {
             ? (replay
                 ? const GmTag('↺ CATCH-UP',
                     size: 16, color: gmPast, textColor: gmInk, bold: true)
-                : const GmTag('SÄNT', size: 16))
-            : const GmTag('SNART', size: 16);
+                : GmTag(gt('tag.aired'), size: 16))
+            : GmTag(gt('tag.soon'), size: 16);
     final time = '${gmDayLabel(p.start, now)} ${gmClock(p.start)} – '
         '${gmClock(p.stop)}';
     final image = GmImage(p.extra?.image,
@@ -1079,10 +1093,10 @@ class _SchedCard extends StatelessWidget {
       );
     }
     final hint = live
-        ? (replay ? 'OK: börja om' : 'Pågår nu')
+        ? (replay ? gt('player.okStartOver') : gt('row.onNow'))
         : past
-            ? (replay ? 'OK: spela (catch-up)' : 'Ingen catch-up')
-            : 'Börjar ${gmClock(p.start)}';
+            ? (replay ? gt('player.okCatchup') : gt('catchup.none'))
+            : gt('time.starts', {'time': gmClock(p.start)});
     return Container(
       width: 1000,
       height: 240,

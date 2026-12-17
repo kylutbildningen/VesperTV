@@ -18,6 +18,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player_hdr/video_player_hdr.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../services/app_preferences.dart';
 import '../services/playback_service.dart';
@@ -460,11 +461,11 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   void _button() {
     switch (_btn) {
       case 0:
-        if (_audio.length < 2) return _say('Filen har bara ett ljudspår.');
+        if (_audio.length < 2) return _say(gt('player.oneAudio'));
         _menuIndex = _audio.indexWhere((t) => t.isSelected).clamp(0, 99);
         _mode = _Mode.audio;
       case 1:
-        if (_subs.isEmpty) return _say('Filen har inga undertexter.');
+        if (_subs.isEmpty) return _say(gt('player.noSubs'));
         final i = _subs.indexWhere(_subOn);
         _menuIndex = i < 0 ? 0 : i + 1;
         _mode = _Mode.subs;
@@ -502,7 +503,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       }
       await _readTracks(c);
     } catch (_) {
-      if (mounted) _say('Spåret gick inte att byta.');
+      if (mounted) _say(gt('player.trackFailed'));
     }
   }
 
@@ -648,18 +649,20 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           const SizedBox(width: 16),
           GmTag(
               _seekTo != null
-                  ? 'Spolar'
+                  ? gt('player.seeking')
                   : !_ready || buffering
-                      ? 'Laddar'
+                      ? gt('player.loading')
                       : _playing
-                          ? '▶ Spelar'
-                          : '❚❚ Pausad',
+                          ? gt('player.playing')
+                          : gt('player.paused'),
               size: 17),
           const SizedBox(width: 12),
           Text(
               dur > Duration.zero
-                  ? '${gmVodDuration((dur - at).inSeconds)} kvar · '
-                      'slutar ${gmEnds(dur - at)}'
+                  ? gt('time.leftEnds', {
+                      'left': gmVodDuration((dur - at).inSeconds),
+                      'time': gmEnds(dur - at)
+                    })
                   : '',
               style:
                   gmStyle(24, weight: FontWeight.w700, color: gmFocusYellow)),
@@ -707,13 +710,25 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         ]),
         const SizedBox(height: 14),
         Row(children: [
-          _button2(0, 'Ljud${audio == null ? '' : ': ${_audioName(audio)}'}'),
-          _button2(1, 'Undertext: ${sub == null ? 'av' : _subName(sub)}'),
-          _button2(2, 'Börja om'),
-          _button2(3, 'Info'),
-          const Spacer(),
-          Text('◀ ▶ spola 10 s (håll inne: snabbare)   OK paus   ▼ knappar',
-              style: gmStyle(19, color: gmMuted)),
+          _button2(
+              0,
+              audio == null
+                  ? gt('player.audio')
+                  : gt('player.audioIs', {'lang': _audioName(audio)})),
+          _button2(
+              1,
+              gt('player.subsIs', {
+                'lang': sub == null ? gt('player.subsOff') : _subName(sub)
+              })),
+          _button2(2, gt('play.startOver')),
+          _button2(3, gt('player.info')),
+          Expanded(
+            child: Text(gt('player.vodHint'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: gmStyle(19, color: gmMuted)),
+          ),
         ]),
       ]),
     );
@@ -725,7 +740,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           : gmPlayingBadges(_stats, _caps,
               audioLang: audio?.language,
               audioCodec: audio?.codec,
-              sub: sub == null ? 'av' : _subName(sub),
+              sub: sub == null ? gt('player.subsOff') : _subName(sub),
               service: _session?.service ?? '');
 
   Widget _info() {
@@ -737,7 +752,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       ...gmInfoRows(_stats, _rate, _caps),
       if (audio != null)
         (
-          'Ljudspår',
+          gt('player.audioTrack'),
           [
             gmLangName(audio.language),
             gmAudioCodec(audio.codec),
@@ -746,11 +761,12 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         ),
       if (size > 0 && secs > 0)
         (
-          'Filen',
-          '${gmSize(size)} · ${gmRate(size * 8 / secs / 1000)} i snitt'
+          gt('info.file'),
+          gt('info.fileValue',
+              {'size': gmSize(size), 'rate': gmRate(size * 8 / secs / 1000)})
         ),
-      ('Version', s?.version ?? ''),
-      ('Källa', s?.service ?? ''),
+      (gt('info.version'), s?.version ?? ''),
+      (gt('info.source'), s?.service ?? ''),
     ]);
   }
 
@@ -759,7 +775,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final rows = audio
         ? [for (final t in _audio) (_audioName(t, long: true), t.isSelected)]
         : [
-            ('Av', !_subs.any(_subOn)),
+            (gt('player.off'), !_subs.any(_subOn)),
             for (final t in _subs) (_subName(t, long: true), _subOn(t))
           ];
     final first = (_menuIndex - 7).clamp(0, 999);
@@ -772,7 +788,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         border: Border.all(color: gmChipSolid, width: 2),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(audio ? 'Ljudspår' : 'Undertext',
+        Text(audio ? gt('player.audioTrack') : gt('player.subtitles'),
             style: gmStyle(24, weight: FontWeight.w600, color: gmMuted)),
         for (var i = first; i < rows.length && i < first + 9; i++)
           Container(
@@ -813,7 +829,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           color: const Color(0xF00E1C2B),
           borderRadius: BorderRadius.circular(16)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Nästa avsnitt om $_count s',
+        Text(gt('player.nextIn', {'n': _count}),
             style: gmStyle(24, weight: FontWeight.w600, color: gmFocusYellow)),
         const SizedBox(height: 6),
         Text(n?.subtitle ?? '',
@@ -821,7 +837,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
             overflow: TextOverflow.ellipsis,
             style: gmStyle(30, weight: FontWeight.w700, color: gmAccent)),
         const SizedBox(height: 16),
-        Row(children: [b(0, '▶  Spela nu'), b(1, 'Avbryt')]),
+        Row(children: [b(0, gt('player.playNow')), b(1, gt('common.cancel'))]),
       ]),
     );
   }
@@ -839,10 +855,10 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   String _subName(SubtitleTrack t, {bool long = false}) => [
         gmLangName(t.language),
-        if (t.forced) 'tvingad',
+        if (t.forced) gt('player.forced'),
         if (long && (t.label ?? '').isNotEmpty && t.label!.length < 40)
           t.label!,
-        if (long && t.image) 'bild',
+        if (long && t.image) gt('player.image'),
       ].join(' · ');
 }
 

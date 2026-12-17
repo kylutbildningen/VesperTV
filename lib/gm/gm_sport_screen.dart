@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../services/playlist_manager.dart';
 import '../services/viewer_profile_service.dart';
@@ -31,16 +32,6 @@ class _Section {
 }
 
 enum _Zone { rail, pills, rows }
-
-const _weekdays = [
-  'Måndag',
-  'Tisdag',
-  'Onsdag',
-  'Torsdag',
-  'Fredag',
-  'Lördag',
-  'Söndag'
-];
 
 class GmSportScreen extends StatefulWidget {
   const GmSportScreen({super.key, this.ppvOnly = false});
@@ -115,7 +106,7 @@ class _GmSportScreenState extends State<GmSportScreen> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = 'Hubben svarar inte just nu.');
+      setState(() => _error = gt('sport.hubDown'));
     }
   }
 
@@ -183,21 +174,22 @@ class _GmSportScreenState extends State<GmSportScreen> {
     int byStart(GmSportEvent a, GmSportEvent b) => a.start.compareTo(b.start);
     final dayKeys = days.keys.toList()..sort();
     _sections = [
-      if (live.isNotEmpty) _Section('Pågår nu', live..sort(byStart)),
+      if (live.isNotEmpty) _Section(gt('row.onNow'), live..sort(byStart)),
       if (starting.isNotEmpty)
-        _Section('Startar snart', starting..sort(byStart)),
-      if (later.isNotEmpty) _Section('Senare i dag', later..sort(byStart)),
+        _Section(gt('row.soon'), starting..sort(byStart)),
+      if (later.isNotEmpty)
+        _Section(gt('row.laterToday'), later..sort(byStart)),
       for (final d in dayKeys)
         _Section(
             d.difference(today).inHours <= 36
-                ? 'I morgon'
-                : '${_weekdays[d.weekday - 1]} ${d.day}/${d.month}',
+                ? gt('row.tomorrow')
+                : gmLongDay(d),
             days[d]!..sort(byStart)),
       if (past.isNotEmpty)
-        _Section('Tidigare i dag', past..sort((a, b) => byStart(b, a))),
-      if (filler.isNotEmpty) _Section('Sportkanaler', filler..sort(byStart)),
-      if (broken.isNotEmpty)
-        _Section('Fungerar inte just nu', broken..sort(byStart)),
+        _Section(gt('row.earlierToday'), past..sort((a, b) => byStart(b, a))),
+      if (filler.isNotEmpty)
+        _Section(gt('row.sportChannels'), filler..sort(byStart)),
+      if (broken.isNotEmpty) _Section(gt('row.broken'), broken..sort(byStart)),
     ];
     if (_sec >= _sections.length) {
       _sec = _sections.isEmpty ? 0 : _sections.length - 1;
@@ -328,8 +320,8 @@ class _GmSportScreenState extends State<GmSportScreen> {
       GmHub.instance.reportBroken(ref.token).then((ok) {
         if (!mounted) return;
         _say(ok
-            ? '${ref.name} är rapporterad som trasig.'
-            : 'Rapporten gick inte fram till hubben.');
+            ? gt('sport.reported', {'channel': ref.name})
+            : gt('sport.reportFailed'));
         setState(_build);
       });
       return;
@@ -344,19 +336,18 @@ class _GmSportScreenState extends State<GmSportScreen> {
     final all = context.read<PlaylistManager>().visibleChannels(category: 'tv');
     final channel = GmHub.find(ref, all);
     if (channel == null) {
-      _say('Hittar inte ${ref.name} i listan.');
+      _say(gt('sport.notInList', {'channel': ref.name}));
       return;
     }
     final state = e.stateAt(now);
     if (state == GmEventState.upcoming &&
         e.start.difference(now) > const Duration(minutes: 15)) {
-      _say('${e.title} börjar ${gmDayLabel(e.start, now).toLowerCase()} '
-          '${gmClock(e.start)} på ${ref.name}.');
+      _say(gmStartsText(e.title, e.start, now, ref.name));
       return;
     }
     final past = state == GmEventState.past;
     if (past && !_replay(channel, e, now)) {
-      _say('${ref.name} har ingen catch-up för sändningen.');
+      _say(gt('catchup.noneEvent', {'channel': ref.name}));
       return;
     }
     _opening = true;
@@ -442,12 +433,13 @@ class _GmSportScreenState extends State<GmSportScreen> {
                 child: Text(
                     _error ??
                         (_data == null
-                            ? 'Hämtar sändningar…'
+                            ? gt('sport.loading')
                             : widget.ppvOnly
-                                ? 'Inga PPV-event just nu.'
+                                ? gt('sport.noPpv')
                                 : _sport > 0
-                                    ? 'Inga sändningar i ${_sports[_sport]} de närmaste dagarna.'
-                                    : 'Inga sändningar att visa.'),
+                                    ? gt('sport.noneIn',
+                                        {'sport': gtData(_sports[_sport])})
+                                    : gt('sport.none')),
                     style: gmStyle(28, color: gmSoft)),
               ),
             for (var r = 0; r < 2 && _sec + r < _sections.length; r++)
@@ -497,7 +489,7 @@ class _GmSportScreenState extends State<GmSportScreen> {
                     : gmChip,
             borderRadius: BorderRadius.circular(24),
           ),
-          child: Text(_sports[i],
+          child: Text(gtData(_sports[i]),
               softWrap: false,
               style: gmStyle(22,
                   weight: FontWeight.w600,
@@ -525,15 +517,15 @@ class _GmSportScreenState extends State<GmSportScreen> {
       const SizedBox(height: 12),
       Row(children: [
         if (broken)
-          const GmTag('Fungerar inte just nu', color: gmLive, bold: true)
+          GmTag(gt('row.broken'), color: gmLive, bold: true)
         else if (state == GmEventState.live)
           const GmTag.live()
         else if (state == GmEventState.upcoming)
-          GmTag('Börjar ${gmIn(e.start, now)}')
+          GmTag(gt('time.startsIn', {'time': gmIn(e.start, now)}))
         else
-          const GmTag('Sänt'),
+          GmTag(gt('sport.aired')),
         const SizedBox(width: 10),
-        GmTag(e.sport),
+        GmTag(gtData(e.sport)),
         if (e.league.isNotEmpty) ...[
           const SizedBox(width: 10),
           GmTag(e.league)
@@ -616,15 +608,12 @@ class _GmSportScreenState extends State<GmSportScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: gmChipSolid, width: 2)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(_reporting ? 'Vilken kanal fungerar inte?' : e.title,
+            Text(_reporting ? gt('sport.whichBroken') : e.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: gmStyle(30, weight: FontWeight.w700, color: gmAccent)),
             const SizedBox(height: 6),
-            Text(
-                _reporting
-                    ? 'OK rapporterar kanalen till hubben.'
-                    : 'Välj kanal',
+            Text(_reporting ? gt('sport.okReports') : gt('sport.pickChannel'),
                 style: gmStyle(21, color: gmMuted)),
             const SizedBox(height: 14),
             for (var i = 0; i < e.channels.length; i++)
@@ -636,14 +625,13 @@ class _GmSportScreenState extends State<GmSportScreen> {
                   }}  ${e.channels[i].name}'
                   '${GmRegion.badge(e) == null ? '' : ' · ${e.channels[i].country}'}',
                   switch (e.channels[i].healthy) {
-                    true => 'fungerar',
-                    false => 'fungerar inte',
-                    null => 'okänd'
+                    true => gt('sport.works'),
+                    false => gt('sport.broken'),
+                    null => gt('sport.unknown')
                   },
                   i == _pickIndex),
             if (!_reporting)
-              _pickRow('Rapportera att en kanal inte fungerar', '',
-                  _pickIndex == e.channels.length),
+              _pickRow(gt('sport.report'), '', _pickIndex == e.channels.length),
           ]),
         ),
       ),
@@ -741,13 +729,14 @@ class GmEventCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             child: Stack(fit: StackFit.expand, children: [
               if (e.image.isNotEmpty)
-                GmImage(e.image, cacheWidth: 340, fallback: GmPlate(e.sport))
+                GmImage(e.image,
+                    cacheWidth: 340, fallback: GmPlate(gtData(e.sport)))
               else ...[
-                GmPlate(e.sport),
+                GmPlate(gtData(e.sport)),
                 Padding(
                   padding: const EdgeInsets.all(34),
-                  child:
-                      GmLogo(ch?.logo, name: ch?.name ?? e.sport, height: 96),
+                  child: GmLogo(ch?.logo,
+                      name: ch?.name ?? gtData(e.sport), height: 96),
                 ),
               ],
               Positioned(
@@ -756,7 +745,7 @@ class GmEventCard extends StatelessWidget {
                 child: state == GmEventState.live
                     ? const GmTag.live(size: 15)
                     : state == GmEventState.past
-                        ? GmTag(replay ? '↻ CATCH-UP' : 'SÄNT',
+                        ? GmTag(replay ? '↻ CATCH-UP' : gt('tag.aired'),
                             size: 15,
                             color: replay ? gmPast : gmChip,
                             textColor: replay ? gmInk : gmText,

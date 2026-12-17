@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../screens/player_screen.dart';
 import '../services/playback_service.dart';
@@ -54,15 +55,15 @@ class GmVodCard {
   /// "1 tim 21 min kvar" för en påbörjad titel, annars tomt.
   String get left {
     final s = (resume?['left'] as num?) ?? 0;
-    return s >= 60 ? '${gmVodDuration(s)} kvar' : '';
+    return s >= 60 ? gt('time.left', {'time': gmVodDuration(s)}) : '';
   }
 
   /// "2024 · 1 tim 52 min · ★ 7,4 · Drama, Thriller"
   String get meta => [
         if (year != null) '$year',
         if ((runtime ?? 0) > 0) gmVodDuration(runtime! * 60),
-        if (rating > 0) '★ ${rating.toStringAsFixed(1).replaceAll('.', ',')}',
-        if (genres.isNotEmpty) genres.take(3).join(', '),
+        if (rating > 0) '★ ${gmDecimal(rating, 1)}',
+        if (genres.isNotEmpty) genres.take(3).map(gtData).join(', '),
       ].join(' · ');
 }
 
@@ -71,7 +72,7 @@ class GmVodService {
   GmVodService(this.j);
   final Map<String, dynamic> j;
   String get id => j['id'] as String? ?? '';
-  String get name => j['name'] as String? ?? '';
+  String get name => gmPick(j['titles'], j['name'] as String? ?? '');
   String get logo => j['logo'] as String? ?? '';
   int get count => (j['count'] as num?)?.toInt() ?? 0;
 
@@ -82,10 +83,14 @@ class GmVodService {
 }
 
 class GmVodRow {
-  GmVodRow(this.id, this.title, this.cards, this.services,
-      {this.type = 'titles'});
+  GmVodRow(this.id, this._title, this.cards, this.services,
+      {this.type = 'titles', this.titles});
   final String id;
-  final String title;
+  final String _title;
+
+  /// Rubriken per språk, `{sv, en, es}`, när hubben skickar den.
+  final Object? titles;
+  String get title => gmPick(titles, _title);
   final List<GmVodCard> cards;
   final List<GmVodService> services;
 
@@ -102,6 +107,7 @@ class GmVodRow {
               ((r['items'] as List).isNotEmpty || r['type'] == 'local'))
             GmVodRow(
               type: r['type'] as String? ?? 'titles',
+              titles: r['titles'],
               r['id'] as String? ?? '',
               r['title'] as String? ?? '',
               r['type'] == 'services'
@@ -123,8 +129,7 @@ class GmVodRow {
 /// "1 tim 52 min", "45 min".
 String gmVodDuration(num seconds) {
   final m = (seconds / 60).round();
-  if (m < 60) return '$m min';
-  return '${m ~/ 60} tim${m % 60 == 0 ? '' : ' ${m % 60} min'}';
+  return gmMinutes(m);
 }
 
 /// "1:02:45" eller "42:05".
@@ -592,7 +597,10 @@ GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
       id: '${v['id']}',
       ext: '${v['ext']}',
       title: d?['title'] as String? ?? card.title,
-      subtitle: 'S${e['season']} A${e['episode']} · ${e['title']}',
+      subtitle: '${gt('tag.epShort', {
+            's': e['season'],
+            'e': e['episode']
+          })} · ${gtData('${e['title']}')}',
       poster: card.poster,
       start: Duration(milliseconds: (at * 1000).round()),
       season: (e['season'] as num?)?.toInt(),

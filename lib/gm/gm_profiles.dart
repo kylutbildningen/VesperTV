@@ -3,12 +3,16 @@
 // Vesper GM: profiler ("Vem tittar?"). Profilerna ligger i hubben (namn, färg,
 // barnprofil); position, sett-status, Min lista och historik hör till en
 // profil. Vald profil sparas på enheten.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/gm/gm_l10n.dart';
+import '../l10n/l10n.dart';
+import '../utils/constants.dart';
 import 'gm_auth.dart';
 import 'gm_hub.dart';
 import 'gm_region.dart';
@@ -22,7 +26,7 @@ class GmProfile {
   final Color color;
   final bool kids;
 
-  /// Standardspråk för ljud och undertext (film och serier).
+  /// Menyernas språk och standard för ljud och undertext (film och serier).
   final GmLang lang;
 
   /// SE, ES eller ALLA (GmRegion).
@@ -85,6 +89,31 @@ class GmProfiles {
     if ('${before?.lang.toJson()}' != '${now?.lang.toJson()}') changed.value++;
   }
 
+  /// Kontots standardspråk (hubbens `sprak`): förvalt för nya profiler.
+  static String accountLanguage = 'sv';
+
+  /// Byter appens språk. Live-start sätter den, för inställningen kräver
+  /// en BuildContext.
+  static Future<void> Function(String code)? onLanguage;
+
+  /// Menyerna följer den valda profilens språk.
+  static Future<void> _speak() async {
+    final want = active?.lang.ui;
+    if (want == null || want == L10n.code) return;
+    await onLanguage?.call(want);
+    // Sidorna räknar om sina rader, så att rubrikerna byter språk.
+    GmRegion.changed.value++;
+  }
+
+  /// Kontots språk gäller tills den första profilen har valts på enheten.
+  static Future<void> setAccountLanguage(Object? code) async {
+    accountLanguage = gmLanguageOr(code);
+    if (active != null || accountLanguage == L10n.code) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.containsKey(AppConstants.keyLanguage)) return;
+    await onLanguage?.call(accountLanguage);
+  }
+
   static void _set(Object? list) {
     final before = active;
     all = [
@@ -95,6 +124,7 @@ class GmProfiles {
     if (id != null) {
       active = all.where((p) => p.id == id).firstOrNull;
       _tell(before);
+      unawaited(_speak());
     }
   }
 
@@ -123,6 +153,7 @@ class GmProfiles {
         final saved = (await SharedPreferences.getInstance()).getInt(_key);
         active = all.where((p) => p.id == saved).firstOrNull;
         _tell(null);
+        await _speak();
       }
       return true;
     } catch (e) {
@@ -136,6 +167,7 @@ class GmProfiles {
     active = p;
     _tell(before);
     await (await SharedPreferences.getInstance()).setInt(_key, p.id);
+    await _speak();
   }
 
   /// Sparar en profil (id null = ny). Kastar om hubben säger nej.
@@ -151,7 +183,7 @@ class GmProfiles {
       'name': name,
       'color': GmProfile(0, '', color, false).hex,
       'kids': kids,
-      'lang': lang.toJson(),
+      'lang': lang.toSave(all.where((p) => p.id == id).firstOrNull?.lang),
       'region': region,
     });
     const headers = {'Content-Type': 'application/json'};

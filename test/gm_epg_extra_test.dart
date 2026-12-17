@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nox_iptv/l10n/l10n.dart';
 import 'package:nox_iptv/gm/gm_epg_extra.dart';
 import 'package:nox_iptv/gm/gm_hub.dart';
 import 'package:nox_iptv/services/epg_database.dart';
@@ -11,6 +12,8 @@ import 'package:nox_iptv/services/xmltv_parser.dart';
 import 'package:nox_iptv/utils/alpha_build.dart';
 
 void main() {
+  setUp(() => L10n.code = 'sv');
+
   String two(int v) => v.toString().padLeft(2, '0');
   String t(DateTime d) {
     final u = d.toUtc();

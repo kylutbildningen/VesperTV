@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
 import '../services/epg_service.dart';
@@ -70,7 +71,7 @@ List<Channel> gmChannelsFor(
 String? gmCatchupLabel(Channel c) {
   if (!c.hasCatchup) return null;
   final d = c.catchupDays;
-  return d == 1 ? 'Catch-up 1 dag' : 'Catch-up $d dagar';
+  return gtn('tag.catchup', d);
 }
 
 /// Märken för ett program: typ, genre, år, säsong, avsnitt.
@@ -79,11 +80,11 @@ List<String> gmProgramTags(EpgProgram? p) {
   if (x == null) return const [];
   final (season, episode) = x.seasonEpisode;
   return [
-    if (x.kind != null) x.kind!,
-    if (x.genre != null) x.genre!,
+    if (x.kind != null) gtData(x.kind!),
+    if (x.genre != null) gtData(x.genre!),
     if (x.year != null) '${x.year}',
-    if (season != null) 'Säsong $season',
-    if (episode != null) 'Avsnitt $episode',
+    if (season != null) gt('tag.season', {'n': season}),
+    if (episode != null) gt('tag.episode', {'n': episode}),
   ];
 }
 
@@ -197,11 +198,11 @@ class GmNowItem {
 
 /// Radens rubrik för avdelningen.
 String gmSpotlightTitle(GmSection s) => switch (s) {
-      GmSection.hem || GmSection.sverige => 'Populärt på TV just nu',
-      GmSection.sport => 'Sport som sänds nu',
-      GmSection.ppv => 'PPV: pågående och kommande',
-      GmSection.barn => 'Barnprogram just nu',
-      GmSection.film => 'Filmer som sänds nu',
+      GmSection.hem || GmSection.sverige => gt('row.popular'),
+      GmSection.sport => gt('row.sportNow'),
+      GmSection.ppv => gt('row.ppv'),
+      GmSection.barn => gt('row.kidsNow'),
+      GmSection.film => gt('row.moviesNow'),
     };
 
 /// Raden under kanalerna följer avdelningen: populärt bland alla, sport som

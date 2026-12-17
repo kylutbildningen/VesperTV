@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nox_iptv/l10n/l10n.dart';
 import 'package:nox_iptv/gm/gm_hub.dart';
 import 'package:nox_iptv/gm/gm_profiles.dart';
 import 'package:nox_iptv/gm/gm_region.dart';
@@ -24,6 +25,8 @@ void use(String region,
 }
 
 void main() {
+  setUp(() => L10n.code = 'sv');
+
   tearDown(() {
     GmRegion.account = const ['SE'];
     GmProfiles.active = null;

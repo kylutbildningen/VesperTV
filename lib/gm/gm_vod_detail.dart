@@ -12,6 +12,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import 'gm_profiles.dart';
 import 'gm_tracks.dart';
 import 'gm_ui.dart';
@@ -133,7 +134,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
         _button();
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Titeln gick inte att hämta.');
+      if (mounted) setState(() => _error = gt('vod.titleFailed'));
     }
   }
 
@@ -178,8 +179,9 @@ class _GmVodDetailState extends State<GmVodDetail> {
       }
     } else {
       secs = (_d?['duration'] as num?) ?? 0;
-      final again =
-          _zone == _Zone.buttons && _btn == 1 && _buttons[1] == 'Börja om';
+      final again = _zone == _Zone.buttons &&
+          _btn == 1 &&
+          _buttons[1] == gt('play.startOver');
       if (_canResume && !again) secs -= _position!['pos'] as num;
     }
     return Duration(seconds: secs.round());
@@ -200,7 +202,8 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   bool get _canResume => !_series && gmCanResume(_position);
 
-  String get _listLabel => _inList == true ? 'I Min lista' : 'Min lista';
+  String get _listLabel =>
+      _inList == true ? gt('list.inList') : gt('list.name');
 
   List<String> get _buttons {
     if (_d == null) return const [];
@@ -208,24 +211,30 @@ class _GmVodDetailState extends State<GmVodDetail> {
       final r = _resume;
       if (_seasons.isEmpty) return [_listLabel];
       final left = ((r?['left'] as num?) ?? 0) >= 60 && r?['next'] != true
-          ? ' · ${gmVodDuration(r!['left'] as num)} kvar'
+          ? ' · ${gt('time.left', {'time': gmVodDuration(r!['left'] as num)})}'
           : '';
       return [
-        r != null ? 'Fortsätt ${r['label']}$left' : 'Spela S1 A1',
+        r != null
+            ? gt('play.resumeWhat',
+                {'what': '${gmEpisodeLabel(r['label'])}$left'})
+            : gt('play.playEpisode', {'episode': gmEpisodeLabel('S1 A1')}),
         _listLabel,
       ];
     }
     if (_versions.isEmpty) return [_listLabel];
-    final v = _version;
     return [
       _canResume
-          ? 'Fortsätt från ${gmVodDuration((_position!['pos'] as num))}'
-          : 'Spela',
-      if (_canResume) 'Börja om',
+          ? gt('play.resumeFrom',
+              {'time': gmVodDuration((_position!['pos'] as num))})
+          : gt('play.play'),
+      if (_canResume) gt('play.startOver'),
       _listLabel,
-      if (_versions.length > 1) 'Version: ${v == null ? '' : gmVersionName(v)}',
+      if (_versions.length > 1) _versionLabel,
     ];
   }
+
+  String get _versionLabel => gt('detail.version',
+      {'version': _version == null ? '' : gmVersionName(_version!)});
 
   bool get _canPlay => _series ? _seasons.isNotEmpty : _versions.isNotEmpty;
 
@@ -236,10 +245,10 @@ class _GmVodDetailState extends State<GmVodDetail> {
       if (!mounted) return;
       if (!ok) {
         setState(() => _inList = !on);
-        _say('Min lista gick inte att ändra.');
+        _say(gt('list.failed'));
       } else {
         widget.card.inList = on;
-        _say(on ? 'Tillagd i Min lista.' : 'Borttagen ur Min lista.');
+        _say(on ? gt('list.added') : gt('list.removed'));
       }
     });
   }
@@ -328,7 +337,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
     final label = _buttons[_btn];
     if (label == _listLabel) {
       _toggleList();
-    } else if (label.startsWith('Version')) {
+    } else if (label == _versionLabel) {
       _verIndex = _versions.indexOf(_version ?? _versions.first).clamp(0, 99);
       _zone = _Zone.versions;
     } else if (_series) {
@@ -345,7 +354,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
       }
       _playEpisode(0, 0);
     } else {
-      _playMovie(restart: label == 'Börja om');
+      _playMovie(restart: label == gt('play.startOver'));
     }
   }
 
@@ -429,19 +438,17 @@ class _GmVodDetailState extends State<GmVodDetail> {
                     kicker: !_series || d == null
                         ? ''
                         : [
-                            'Serie',
+                            gt('common.series'),
                             if ('${d['service_name'] ?? ''}'.isNotEmpty)
                               '${d['service_name']}',
                             if (_seasons.isNotEmpty)
-                              _seasons.length == 1
-                                  ? '1 säsong'
-                                  : '${_seasons.length} säsonger',
+                              gtn('detail.seasons', _seasons.length),
                           ].join(' · '))),
             if (d == null)
               Positioned(
                   left: _left,
                   top: 420,
-                  child: Text(_error ?? 'Hämtar…',
+                  child: Text(_error ?? gt('common.loading'),
                       style: gmStyle(26, color: gmSoft))),
             if (d != null)
               Positioned(
@@ -466,8 +473,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
       if (!_canPlay)
         Padding(
           padding: const EdgeInsets.only(right: 22),
-          child: Text('Inget att spela just nu.',
-              style: gmStyle(24, color: gmSoft)),
+          child: Text(gt('detail.nothing'), style: gmStyle(24, color: gmSoft)),
         ),
       for (var i = 0; i < b.length; i++)
         Padding(
@@ -484,7 +490,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
       if (left > const Duration(minutes: 1))
         Padding(
           padding: const EdgeInsets.only(left: 6),
-          child: Text('Slutar ca ${gmEnds(left)} om du börjar nu',
+          child: Text(gt('time.endsAbout', {'time': gmEnds(left)}),
               style: gmStyle(22, color: gmSoft)),
         ),
     ]);
@@ -501,7 +507,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
           right: 0,
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Skådespelare',
+            Text(gt('detail.cast'),
                 style: gmStyle(26, weight: FontWeight.w500, color: gmMuted)),
             const SizedBox(height: 12),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -552,7 +558,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
             opacity: _zone == _Zone.similar ? 1 : .7,
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Liknande titlar',
+              Text(gt('detail.similar'),
                   style: gmStyle(26, weight: FontWeight.w500, color: gmMuted)),
               const SizedBox(height: 12),
               SizedBox(
@@ -602,7 +608,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
               for (var i = (_season - 6).clamp(0, 999); i < seasons.length; i++)
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
-                  child: _Pill('${seasons[i]['name']}',
+                  child: _Pill(gtData('${seasons[i]['name']}'),
                       focused: _zone == _Zone.seasons && i == _season,
                       selected: i == _season,
                       small: true),
@@ -645,7 +651,9 @@ class _GmVodDetailState extends State<GmVodDetail> {
             opacity: _zone == _Zone.similar ? 1 : .7,
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Eftersom du såg ${_d?['title'] ?? widget.card.title}',
+              Text(
+                  gt('detail.because',
+                      {'title': _d?['title'] ?? widget.card.title}),
                   maxLines: 1,
                   style: gmStyle(28, weight: FontWeight.w600, color: gmMuted)),
               const SizedBox(height: 12),
@@ -728,9 +736,9 @@ class _GmVodDetailState extends State<GmVodDetail> {
     final watched = e['watched'] == true;
     final image = '${e['image'] ?? ''}';
     final badge = watched
-        ? '✓ Sett'
+        ? gt('detail.watched')
         : current
-            ? 'Fortsätt'
+            ? gt('play.resume')
             : '';
     return SizedBox(
       width: 360,
@@ -778,12 +786,13 @@ class _GmVodDetailState extends State<GmVodDetail> {
         ),
         const SizedBox(height: 10),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Text('A${e['episode']}', style: gmStyle(20, weight: FontWeight.w700)),
+          Text(gt('tag.ep', {'e': e['episode']}),
+              style: gmStyle(20, weight: FontWeight.w700)),
           Text(dur > 0 ? gmVodDuration(dur) : '',
               style: gmStyle(20, color: const Color(0xFF9FB3C3))),
         ]),
         const SizedBox(height: 4),
-        Text('${e['title']}',
+        Text(gtData('${e['title']}'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: gmStyle(22,
@@ -809,7 +818,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
         border: Border.all(color: gmChipSolid, width: 2),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Välj version',
+        Text(gt('detail.pickVersion'),
             style: gmStyle(26, weight: FontWeight.w600, color: gmMuted)),
         const SizedBox(height: 10),
         for (var i = first; i < _versions.length && i < first + 8; i++)
@@ -841,7 +850,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
           child: GmBadges([
             if (badges.isEmpty) '${v['ext']}'.toUpperCase(),
             ...badges,
-            if (!_caps.plays(v)) 'Boxen kan troligen inte spela den',
+            if (!_caps.plays(v)) gt('detail.cantPlay'),
           ], ink: focused),
         ),
       ]),

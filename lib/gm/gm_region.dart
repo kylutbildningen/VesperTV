@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../services/playlist_manager.dart';
 import 'gm_auth.dart';
@@ -42,7 +43,6 @@ class GmRegion {
   GmRegion._();
 
   static const both = 'ALLA';
-  static const _names = {'SE': 'Sverige', 'ES': 'Spanien', both: 'Båda'};
   static const _key = 'gm_regions';
 
   /// Kontots regioner, den första först. Räknas upp när de ändras.
@@ -51,7 +51,8 @@ class GmRegion {
 
   static var _tab = '';
 
-  static String name(String code) => _names[code] ?? code;
+  static String name(String code) =>
+      const {'SE', 'ES', both}.contains(code) ? gt('region.$code') : code;
 
   static Future<void> load() async {
     final saved = (await SharedPreferences.getInstance()).getStringList(_key);

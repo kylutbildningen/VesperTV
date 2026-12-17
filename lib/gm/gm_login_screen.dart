@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../services/app_preferences.dart';
 import '../services/playback_service.dart';
 import '../services/playlist_manager.dart';
@@ -151,8 +152,8 @@ class _GmLoginScreenState extends State<GmLoginScreen> {
     setState(() {
       _code = code;
       if (code == null) {
-        _notice = 'Hubben svarar inte. Nytt försök om en stund.';
-      } else if (_notice != null && _notice!.startsWith('Hubben')) {
+        _notice = gt('login.hubDown');
+      } else if (_notice == gt('login.hubDown')) {
         _notice = null;
       }
     });
@@ -181,7 +182,7 @@ class _GmLoginScreenState extends State<GmLoginScreen> {
       case GmPoll.slowDown:
         _schedule(code, wait + const Duration(seconds: 5));
       case GmPoll.denied:
-        setState(() => _notice = 'Enheten nekades. Här är en ny kod.');
+        setState(() => _notice = gt('login.denied'));
         unawaited(_newCode());
       case GmPoll.expired:
         unawaited(_newCode());
@@ -235,17 +236,17 @@ class _GmLoginScreenState extends State<GmLoginScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Logga in',
+                      Text(gt('login.title'),
                           style: gmStyle(64, weight: FontWeight.w700)),
                       const SizedBox(height: 28),
-                      Text('1.  Öppna den här adressen på mobilen eller datorn',
+                      Text(gt('login.step1'),
                           style: gmStyle(30, color: gmSoft)),
                       const SizedBox(height: 10),
                       Text(address,
                           style: gmStyle(46,
                               weight: FontWeight.w700, color: gmAccent)),
                       const SizedBox(height: 26),
-                      Text('2.  Logga in på ditt konto och skriv in koden',
+                      Text(gt('login.step2'),
                           style: gmStyle(30, color: gmSoft)),
                       const SizedBox(height: 22),
                       Container(
@@ -266,8 +267,8 @@ class _GmLoginScreenState extends State<GmLoginScreen> {
                       const SizedBox(height: 26),
                       Text(
                           code == null
-                              ? 'Hämtar kod…'
-                              : 'Koden gäller i $_left. En ny hämtas automatiskt.',
+                              ? gt('login.loading')
+                              : gt('login.valid', {'time': _left}),
                           style: gmStyle(26, color: _hint)),
                       const SizedBox(height: 14),
                       SizedBox(
@@ -295,8 +296,7 @@ class _GmLoginScreenState extends State<GmLoginScreen> {
                           backgroundColor: Colors.white),
                 ),
                 const SizedBox(height: 22),
-                Text('eller skanna med mobilens kamera',
-                    style: gmStyle(26, color: _hint)),
+                Text(gt('login.scan'), style: gmStyle(26, color: _hint)),
               ]),
             ]),
           ),
@@ -358,7 +358,7 @@ class _GmBlockedScreenState extends State<GmBlockedScreen> {
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _notice = 'Kontot är fortfarande inte aktivt.';
+      _notice = gt('account.stillOff');
     });
   }
 
@@ -397,22 +397,25 @@ class _GmBlockedScreenState extends State<GmBlockedScreen> {
               Icon(widget.expired ? Icons.event_busy : Icons.lock_outline,
                   size: 120, color: gmFocusYellow),
               const SizedBox(height: 36),
-              Text(widget.expired ? 'Kontot har gått ut' : 'Kontot är spärrat',
+              Text(
+                  widget.expired
+                      ? gt('account.expired')
+                      : gt('account.blocked'),
                   style: gmStyle(64, weight: FontWeight.w700)),
               const SizedBox(height: 20),
-              Text('Kontakta den som bjöd in dig.',
-                  style: gmStyle(34, color: gmSoft)),
+              Text(gt('account.contact'), style: gmStyle(34, color: gmSoft)),
               if (GmAuth.account.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                Text('Konto: ${GmAuth.account}',
+                Text(gt('account.is', {'name': GmAuth.account}),
                     style: gmStyle(26, color: _hint)),
               ],
               const SizedBox(height: 56),
-              _Buttons(const ['Försök igen', 'Logga ut'], _index, _act),
+              _Buttons(
+                  [gt('account.retry'), gt('account.signOut')], _index, _act),
               const SizedBox(height: 28),
               SizedBox(
                 height: 34,
-                child: Text(_busy ? 'Kontrollerar…' : (_notice ?? ''),
+                child: Text(_busy ? gt('account.checking') : (_notice ?? ''),
                     style: gmStyle(26, color: _hint)),
               ),
             ]),
@@ -501,9 +504,12 @@ class _GmAccountScreenState extends State<GmAccountScreen> {
     final e = GmAuth.expires;
     final d = GmAuth.daysLeft;
     final until = e == null
-        ? 'Tills vidare'
-        : '${e.year}-${e.month.toString().padLeft(2, '0')}-${e.day.toString().padLeft(2, '0')}'
-            '${d == null ? '' : d <= 0 ? '  (går ut i dag)' : '  ($d ${d == 1 ? 'dag' : 'dagar'} kvar)'}';
+        ? gt('account.forever')
+        : d == null
+            ? gmFullDate(e)
+            : d <= 0
+                ? gt('account.untilToday', {'date': gmFullDate(e)})
+                : gtn('account.until', d, {'date': gmFullDate(e)});
     return Focus(
       autofocus: true,
       onKeyEvent: _onKey,
@@ -517,7 +523,8 @@ class _GmAccountScreenState extends State<GmAccountScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Konto', style: gmStyle(64, weight: FontWeight.w700)),
+                    Text(gt('account.title'),
+                        style: gmStyle(64, weight: FontWeight.w700)),
                     const SizedBox(height: 36),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -527,25 +534,24 @@ class _GmAccountScreenState extends State<GmAccountScreen> {
                           borderRadius: BorderRadius.circular(20)),
                       child: Column(children: [
                         _row(
-                            'Enhetens namn',
+                            gt('account.device'),
                             GmAuth.deviceName.isEmpty
                                 ? '–'
                                 : GmAuth.deviceName),
-                        _row('Konto',
+                        _row(gt('account.title'),
                             GmAuth.account.isEmpty ? '–' : GmAuth.account),
-                        if (GmAuth.list.isNotEmpty) _row('Lista', GmAuth.list),
-                        _row('Giltig till', until),
+                        if (GmAuth.list.isNotEmpty)
+                          _row(gt('account.list'), GmAuth.list),
+                        _row(gt('account.validTo'), until),
                       ]),
                     ),
                     const SizedBox(height: 22),
-                    Text(
-                        'Byt namn på enheten, hantera profiler och lösenord på '
-                        'epg.goldenmonkey.tv/konto',
+                    Text(gt('account.manage'),
                         style: gmStyle(26, color: _hint)),
                     const SizedBox(height: 44),
                     _Buttons([
-                      'Tillbaka',
-                      _sure ? 'Tryck OK igen för att logga ut' : 'Logga ut'
+                      gt('common.back'),
+                      _sure ? gt('account.signOutSure') : gt('account.signOut')
                     ], _index, _act),
                   ]),
             ),

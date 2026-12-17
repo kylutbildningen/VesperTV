@@ -20,10 +20,12 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
 import '../screens/settings/settings_menu_screen.dart';
 import '../services/app_exit.dart';
+import '../services/app_preferences.dart';
 import '../services/epg_service.dart';
 import '../services/guide_key.dart';
 import '../services/playback_service.dart';
@@ -97,6 +99,12 @@ class _GmLiveHomeState extends State<GmLiveHome>
       if (mounted) setState(() {});
     }));
     GmHome.current = this;
+    final prefs = context.read<AppPreferences>();
+    GmProfiles.onLanguage = (code) async {
+      await prefs.setLanguage(code);
+      gmRebuildAll();
+    };
+    unawaited(GmProfiles.setAccountLanguage(GmProfiles.accountLanguage));
     GuideKey.register(this);
     _manager = context.read<PlaylistManager>();
     _epg = context.read<EpgService>();
@@ -443,9 +451,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
   void _playItem(GmNowItem item) {
     final p = item.program;
     if (!item.live && p != null) {
-      _say(
-          '${p.title} börjar ${gmDayLabel(p.start, DateTime.now()).toLowerCase()} '
-          '${gmClock(p.start)} på ${item.channel.name}.');
+      _say(gmStartsText(p.title, p.start, DateTime.now(), item.channel.name));
       return;
     }
     _play(item.channel, [
@@ -491,7 +497,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
         _recompute(notify: false);
         _zone = _channels.isNotEmpty ? _Zone.channels : _Zone.rail;
         if (_channels.isEmpty) {
-          _say('Inga kanaler i ${gmRailItems[index].label} just nu.');
+          _say(gt('live.noneIn', {'section': gmRailItems[index].label}));
         }
         _moved();
     }
@@ -682,7 +688,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
                   left: 0,
                   right: 0,
                   bottom: 10,
-                  child: Text('Tryck NED för mer innehåll',
+                  child: Text(gt('live.downHint'),
                       textAlign: TextAlign.center,
                       style: gmStyle(19, color: gmMuted)),
                 ),
@@ -712,15 +718,14 @@ class _GmLiveHomeState extends State<GmLiveHome>
   Widget _hero(Channel? channel, EpgProgram? p, DateTime now) {
     if (channel == null) {
       final text = !_hasPlaylists
-          ? 'Ingen lista är inlagd. Öppna Inställningar i menyn till vänster '
-              'och lägg till din lista.'
+          ? gt('live.noList')
           : _manager.isLoading
-              ? 'Laddar kanaler…'
-              : 'Inga kanaler att visa.';
+              ? gt('common.loadingChannels')
+              : gt('common.noChannels');
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Live TV',
+          Text(gt('live.title'),
               style: gmStyle(56, weight: FontWeight.w700, color: gmAccent)),
           const SizedBox(height: 14),
           Text(text, style: gmStyle(23, color: gmSoft, height: 1.45)),
@@ -751,7 +756,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
           runSpacing: 8,
           children: [
             if (p != null && _focusedLive) const GmTag.live(),
-            if (p != null && !_focusedLive) const GmTag('SNART'),
+            if (p != null && !_focusedLive) GmTag(gt('tag.soon')),
             for (final t in gmProgramTags(p)) GmTag(t),
             if (catchup != null) GmTag(catchup),
           ],
@@ -760,8 +765,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
         SizedBox(
           width: 820,
           child: Text(
-              p?.description ??
-                  (p == null ? 'Ingen programinformation för kanalen.' : ''),
+              p?.description ?? (p == null ? gt('epg.noInfoChannel') : ''),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: gmStyle(23, color: gmSoft, height: 1.45)),

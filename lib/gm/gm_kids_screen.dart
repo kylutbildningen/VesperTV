@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
@@ -151,12 +152,13 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
     final old = {for (final s in _sections) s.title: s.keys};
     final here = _sections.isEmpty ? null : _sections[_sec].title;
     _sections = [
-      if (live.isNotEmpty) _Section('Pågår nu', live),
-      if (soon.isNotEmpty) _Section('Startar snart', soon.take(40).toList()),
-      if (later.isNotEmpty) _Section('Senare i dag', later.take(40).toList()),
+      if (live.isNotEmpty) _Section(gt('row.onNow'), live),
+      if (soon.isNotEmpty) _Section(gt('row.soon'), soon.take(40).toList()),
+      if (later.isNotEmpty)
+        _Section(gt('row.laterToday'), later.take(40).toList()),
       if (kids.isNotEmpty)
         _Section(
-            'Barnkanaler',
+            gt('row.kidsChannels'),
             [
               for (final c in kids)
                 GmNowItem(c, _epg.getCurrentProgram(c.epgId))
@@ -293,8 +295,7 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
     final p = item.program;
     final now = DateTime.now();
     if (!item.live && p != null) {
-      _say('${p.title} börjar ${gmDayLabel(p.start, now).toLowerCase()} '
-          '${gmClock(p.start)} på ${item.channel.name}.');
+      _say(gmStartsText(p.title, p.start, now, item.channel.name));
       return;
     }
     if (_opening) return;
@@ -362,7 +363,7 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
             Positioned(
                 left: _left,
                 top: 50,
-                child: Text('Barn',
+                child: Text(gt('nav.barn'),
                     style:
                         gmStyle(30, weight: FontWeight.w600, color: gmMuted))),
             if (vod != null)
@@ -380,8 +381,8 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
                 top: 150,
                 child: Text(
                     _manager.isLoading
-                        ? 'Laddar kanaler…'
-                        : 'Inga barnkanaler eller barnprogram just nu.',
+                        ? gt('common.loadingChannels')
+                        : gt('kids.empty'),
                     style: gmStyle(28, color: gmSoft)),
               ),
             for (var r = 0; r < 2 && _sec + r < _sections.length; r++)
@@ -437,7 +438,8 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
       const SizedBox(height: 12),
       Row(children: [
         if (p != null && item.live) const GmTag.live(),
-        if (p != null && !item.live) GmTag('Börjar ${gmIn(p.start, now)}'),
+        if (p != null && !item.live)
+          GmTag(gt('time.startsIn', {'time': gmIn(p.start, now)})),
         for (final t in gmProgramTags(p)) ...[
           const SizedBox(width: 10),
           GmTag(t)
@@ -456,8 +458,7 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
       SizedBox(
         width: 860,
         child: Text(
-            p?.description ??
-                (p == null ? 'Ingen programinformation för kanalen.' : ''),
+            p?.description ?? (p == null ? gt('epg.noInfoChannel') : ''),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: gmStyle(22, color: gmSoft, height: 1.4)),

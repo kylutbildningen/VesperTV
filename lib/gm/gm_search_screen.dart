@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
@@ -31,7 +32,7 @@ class _Row {
   final String title;
   final List<Channel> channels;
   final List<GmVodCard> cards;
-  bool get isChannels => id == 'kanaler';
+  bool get isChannels => id == 'channels';
   int get length => isChannels ? channels.length : cards.length;
 }
 
@@ -47,16 +48,17 @@ class GmSearchScreen extends StatefulWidget {
 
 class _GmSearchScreenState extends State<GmSearchScreen> {
   static const _cols = 6;
-  static const _keys = [
-    ...['A', 'B', 'C', 'D', 'E', 'F'],
-    ...['G', 'H', 'I', 'J', 'K', 'L'],
-    ...['M', 'N', 'O', 'P', 'Q', 'R'],
-    ...['S', 'T', 'U', 'V', 'W', 'X'],
-    ...['Y', 'Z', 'Å', 'Ä', 'Ö', '-'],
-    ...['1', '2', '3', '4', '5', '6'],
-    ...['7', '8', '9', '0', '␣', '⌫'],
-    'Rensa',
-  ];
+  static List<String> get _keys => [
+        ...['A', 'B', 'C', 'D', 'E', 'F'],
+        ...['G', 'H', 'I', 'J', 'K', 'L'],
+        ...['M', 'N', 'O', 'P', 'Q', 'R'],
+        ...['S', 'T', 'U', 'V', 'W', 'X'],
+        ...['Y', 'Z', ...gt('search.letters').split(''), '-'],
+        ...['1', '2', '3', '4', '5', '6'],
+        ...['7', '8', '9', '0', '␣', '⌫'],
+        _clear,
+      ];
+  static const _clear = 'clear';
   static const _left = 620.0;
 
   final _focus = FocusNode(debugLabel: 'gm-search');
@@ -96,15 +98,20 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
 
   List<_Row> get _rows => [
         if (_channels.isNotEmpty)
-          _Row('kanaler', 'Kanaler', channels: _channels),
-        if (_movies.isNotEmpty) _Row('filmer', 'Filmer', cards: _movies),
-        if (_series.isNotEmpty) _Row('serier', 'Serier', cards: _series),
+          _Row('channels', gt('row.channels'), channels: _channels),
+        if (_movies.isNotEmpty) _Row('movies', gt('nav.film'), cards: _movies),
+        if (_series.isNotEmpty)
+          _Row('series', gt('nav.serier'), cards: _series),
       ];
 
   static String _fold(String s) => s
       .toLowerCase()
-      .replaceAll(RegExp('[åä]'), 'a')
-      .replaceAll('ö', 'o')
+      .replaceAll(RegExp('[åäá]'), 'a')
+      .replaceAll(RegExp('[öó]'), 'o')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll(RegExp('[úü]'), 'u')
+      .replaceAll('ñ', 'n')
       .replaceAll(RegExp('[^a-z0-9]'), '');
 
   void _typed() {
@@ -169,7 +176,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
         }
       case '␣':
         if (_query.isNotEmpty && !_query.endsWith(' ')) _query += ' ';
-      case 'Rensa':
+      case _clear:
         _query = '';
       default:
         if (_query.length < 40) _query += k;
@@ -204,7 +211,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
     if (dx == 0 && dy == 0 && !ok) {
       // Ett riktigt tangentbord (eller fjärrens sifferknappar) skriver direkt.
       final ch = event.character;
-      if (ch != null && RegExp(r'^[\wåäöÅÄÖ \-]$').hasMatch(ch)) {
+      if (ch != null && RegExp(r'^[\wåäöÅÄÖáéíóúüñÁÉÍÓÚÜÑ \-]$').hasMatch(ch)) {
         setState(() => _press(ch == ' ' ? '␣' : ch.toUpperCase()));
         return KeyEventResult.handled;
       }
@@ -293,7 +300,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
             Positioned(
                 left: 110,
                 top: 50,
-                child: Text('Sök',
+                child: Text(gt('nav.sok'),
                     style:
                         gmStyle(30, weight: FontWeight.w600, color: gmMuted))),
             Positioned(
@@ -309,8 +316,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: gmChipSolid, width: 2),
                 ),
-                child: Text(
-                    _query.isEmpty ? 'Kanal, film eller serie' : '$_query▏',
+                child: Text(_query.isEmpty ? gt('search.hint') : '$_query▏',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: gmStyle(28,
@@ -326,11 +332,10 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
                 width: 1100,
                 child: Text(
                     _query.trim().length < 2
-                        ? 'Skriv minst två tecken. Sökningen går över kanaler, '
-                            'filmer och serier.'
+                        ? gt('search.start')
                         : _searching
-                            ? 'Söker…'
-                            : 'Inga träffar på "${_query.trim()}".',
+                            ? gt('search.searching')
+                            : gt('search.none', {'query': _query.trim()}),
                     style: gmStyle(28, color: gmSoft, height: 1.4)),
               ),
             for (var r = 0; r < rows.length; r++)
@@ -368,7 +373,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
           color: on ? gmFocusYellow : const Color(0x99203A52),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Text(_keys[i],
+        child: Text(_keys[i] == _clear ? gt('search.clear') : _keys[i],
             style: gmStyle(26,
                 weight: FontWeight.w600, color: on ? gmInk : gmText)),
       );
@@ -383,7 +388,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
         ]),
       key(last, width: 212),
       const SizedBox(height: 8),
-      Text('␣ mellanslag   ⌫ radera', style: gmStyle(19, color: gmMuted)),
+      Text(gt('search.keys'), style: gmStyle(19, color: gmMuted)),
     ]);
   }
 

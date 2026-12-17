@@ -4,11 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nox_iptv/gm/gm_ai.dart';
 import 'package:nox_iptv/gm/gm_tracks.dart';
 import 'package:nox_iptv/gm/gm_vod.dart';
+import 'package:nox_iptv/l10n/l10n.dart';
 
 GmTrackInfo sub(String l, {bool forced = false, bool def = false}) =>
     (lang: l, forced: forced, isDefault: def);
 
 void main() {
+  setUp(() => L10n.code = 'sv');
+
   const auto = GmLang(sub: 'auto');
 
   test('ljud: första hand, andra hand, filens standard, serieval', () {
@@ -42,9 +45,9 @@ void main() {
 
   test('språkraderna går runt', () {
     var l = const GmLang();
-    l = l.cycle(2, -1);
+    l = l.cycle(3, -1);
     expect(l.sub, 'auto');
-    expect(l.label(2), 'Svenska när ljudet inte är svenska');
+    expect(l.label(3), 'Svenska när ljudet inte är svenska');
     expect(GmLang.fromJson(l.toJson()).sub, 'auto');
   });
 

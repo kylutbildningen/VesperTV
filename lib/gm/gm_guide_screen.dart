@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
 import '../services/epg_service.dart';
@@ -330,7 +331,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
             DateTime(now.year, now.month, now.day + d)
         ];
         _openMenu(
-            'Välj dag',
+            gt('guide.pickDay'),
             [for (final d in days) gmDayLabel(d, now)],
             7 +
                 DateTime(_focusTime.year, _focusTime.month, _focusTime.day)
@@ -352,7 +353,9 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
         if (_channels.isNotEmpty) _zone = _Zone.grid;
       case 2:
         final names = ['Alla', ..._groups];
-        _openMenu('Grupp', [for (final n in names) GmRegion.groupName(n)],
+        _openMenu(
+            gt('guide.group'),
+            [for (final n in names) gtData(GmRegion.groupName(n))],
             _group == null ? 0 : names.indexOf(_group!).clamp(0, 999), (i) {
           _group = i == 0 ? null : names[i];
           _row = 0;
@@ -377,15 +380,14 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     final p = _focused(c);
     final now = DateTime.now();
     if (p != null && p.start.isAfter(now)) {
-      _say('${p.title} börjar ${gmDayLabel(p.start, now).toLowerCase()} '
-          '${gmClock(p.start)}.');
+      _say(gmStartsText(p.title, p.start, now));
       return;
     }
     final past = p != null && !p.stop.isAfter(now);
     if (past && !gmCanCatchup(c, p, now)) {
       _say(c.hasCatchup
-          ? 'Programmet är äldre än kanalens arkiv (${c.catchupDays} dagar).'
-          : '${c.name} har ingen catch-up.');
+          ? gtn('catchup.tooOld', c.catchupDays)
+          : gt('catchup.noneFor', {'channel': c.name}));
       return;
     }
     _opening = true;
@@ -448,7 +450,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
               Positioned(
                   left: _left,
                   top: 44,
-                  child: Text('Tablå',
+                  child: Text(gt('nav.tabla'),
                       style: gmStyle(44,
                           weight: FontWeight.w700, color: gmAccent))),
               Positioned(
@@ -479,8 +481,8 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
                     top: _gridTop + 40,
                     child: Text(
                         _manager.isLoading
-                            ? 'Laddar kanaler…'
-                            : 'Inga kanaler att visa här.',
+                            ? gt('common.loadingChannels')
+                            : gt('guide.noChannels'),
                         style: gmStyle(26, color: gmSoft))),
               if (nowX >= 0 && nowX <= _gridW)
                 Positioned(
@@ -542,9 +544,10 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
 
   Widget _buttons(DateTime now) {
     final labels = [
-      'Välj dag: ${gmDayLabel(_focusTime, now)}',
-      'Hoppa till Live',
-      'Grupp: ${GmRegion.groupName(_group ?? 'Alla')}',
+      gt('guide.pickDayIs', {'day': gmDayLabel(_focusTime, now)}),
+      gt('guide.toLive'),
+      gt('guide.groupIs',
+          {'group': gtData(GmRegion.groupName(_group ?? 'Alla'))}),
     ];
     return Row(children: [
       if (_tabs > 0) ...[
@@ -561,7 +564,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
 
   Widget _pills() => Row(children: [
         for (var i = 0; i < _cats.length; i++)
-          _pillBox(_cats[i],
+          _pillBox(gtData(_cats[i]),
               focused: _zone == _Zone.pills && _pill == i, selected: _pill == i)
       ]);
 
@@ -637,7 +640,7 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
           decoration: BoxDecoration(
               color: f ? gmFocusYellow : gmPanel,
               borderRadius: BorderRadius.circular(8)),
-          child: Text('Ingen programinformation',
+          child: Text(gt('epg.noInfo'),
               style: gmStyle(20, color: f ? gmInk : gmFaint)),
         ),
       ));
@@ -679,12 +682,12 @@ class _GmGuideScreenState extends State<GmGuideScreen> {
     final hint = _zone != _Zone.grid
         ? ''
         : p == null || live
-            ? 'OK: titta live'
+            ? gt('guide.okLive')
             : replay
-                ? 'OK: spela från början (catch-up)'
+                ? gt('guide.okCatchup')
                 : past
-                    ? 'Ingen catch-up'
-                    : 'Börjar ${gmClock(p.start)}';
+                    ? gt('catchup.none')
+                    : gt('time.starts', {'time': gmClock(p.start)});
     final catchup = gmCatchupLabel(c);
     return Container(
       padding: const EdgeInsets.all(18),

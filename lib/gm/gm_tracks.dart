@@ -5,26 +5,14 @@
 // Bara räkning här, inga anrop: spelaren (gm_vod_player.dart) gör jobbet.
 import 'package:flutter/material.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../widgets/data_pool_card.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
 
 const _langNames = {
-  'sv': 'Svenska',
-  'en': 'Engelska',
-  'no': 'Norska',
-  'da': 'Danska',
-  'fi': 'Finska',
-  'de': 'Tyska',
-  'fr': 'Franska',
-  'es': 'Spanska',
-  'it': 'Italienska',
-  'nl': 'Nederländska',
-  'pl': 'Polska',
-  'pt': 'Portugisiska',
-  'ja': 'Japanska',
-  'ko': 'Koreanska',
-  'is': 'Isländska',
+  ...{'sv', 'en', 'no', 'da', 'fi', 'de', 'fr', 'es'},
+  ...{'it', 'nl', 'pl', 'pt', 'ja', 'ko', 'is'},
 };
 
 const _lang3 = {
@@ -62,71 +50,109 @@ String gmLangCode(String? code) {
 
 String gmLangName(String? code) {
   final c = gmLangCode(code);
-  return c.isEmpty ? 'Okänt språk' : _langNames[c] ?? c.toUpperCase();
+  return c.isEmpty
+      ? gt('lang.unknown')
+      : _langNames.contains(c)
+          ? gt('lang.$c')
+          : c.toUpperCase();
 }
 
-/// Profilens standardspråk. '' = filens standard.
+/// Profilens språk: menyerna ([ui]) och standard för ljud och undertext.
+/// '' = filens standard.
 class GmLang {
   const GmLang(
-      {this.audio = 'sv',
+      {this.ui = 'sv',
+      this.audio = 'sv',
       this.audio2 = 'en',
       this.sub = 'off',
       this.sub2 = 'en'});
+
+  /// Det som gäller tills man väljer något annat: ljud och text på [ui].
+  /// Samma tabell finns i hubben (vodspar.py).
+  factory GmLang.forLanguage(String ui) => switch (ui) {
+        'en' => const GmLang(ui: 'en', audio: 'en', audio2: '', sub2: ''),
+        'es' => const GmLang(ui: 'es', audio: 'es'),
+        _ => const GmLang(),
+      };
+
+  /// Menyernas språk: sv, en eller es.
+  final String ui;
   final String audio;
   final String audio2;
 
-  /// off, sv, en eller auto (svenska när ljudet inte är svenska).
+  /// off, sv, en, es eller auto ([ui] när ljudet är på ett annat språk).
   final String sub;
   final String sub2;
 
   factory GmLang.fromJson(Object? j) {
     final m = j is Map ? j : const {};
     String v(String k, String d) => m[k] is String ? m[k] as String : d;
+    final d = GmLang.forLanguage(gmLanguageOr(m['ui']));
     return GmLang(
-        audio: v('audio', 'sv'),
-        audio2: v('audio2', 'en'),
-        sub: v('sub', 'off'),
-        sub2: v('sub2', 'en'));
+        ui: d.ui,
+        audio: v('audio', d.audio),
+        audio2: v('audio2', d.audio2),
+        sub: v('sub', d.sub),
+        sub2: v('sub2', d.sub2));
   }
 
   Map<String, String> toJson() =>
-      {'audio': audio, 'audio2': audio2, 'sub': sub, 'sub2': sub2};
+      {'ui': ui, 'audio': audio, 'audio2': audio2, 'sub': sub, 'sub2': sub2};
 
-  /// Raderna i inställningen: (fält, rubrik, värde -> text).
+  /// Det som skickas till hubben: bara egna val, för ett fält som sparas
+  /// slutar följa språket. [before] är det som gällde, null = ny profil.
+  Map<String, String> toSave(GmLang? before) {
+    final all = toJson();
+    if (before != null && before.ui != ui) return all;
+    final was = (before ?? GmLang.forLanguage(ui)).toJson();
+    return {
+      'ui': ui,
+      for (final e in all.entries)
+        if (e.value != was[e.key]) e.key: e.value
+    };
+  }
+
+  /// Raderna i inställningen: (fält, värdena i ordning).
   static const rows = [
-    ('audio', 'Ljud i första hand', _file),
-    ('audio2', 'Ljud i andra hand', _file),
-    (
-      'sub',
-      'Undertext',
-      {
-        'off': 'Av',
-        'sv': 'Svenska',
-        'en': 'Engelska',
-        'auto': 'Svenska när ljudet inte är svenska',
-      }
-    ),
-    (
-      'sub2',
-      'Undertext i andra hand',
-      {'sv': 'Svenska', 'en': 'Engelska', '': 'Ingen'}
-    ),
+    ('ui', gmLanguages),
+    ('audio', ['sv', 'en', 'es', '']),
+    ('audio2', ['sv', 'en', 'es', '']),
+    ('sub', ['off', 'sv', 'en', 'es', 'auto']),
+    ('sub2', ['sv', 'en', 'es', '']),
   ];
-  static const _file = {
-    'sv': 'Svenska',
-    'en': 'Engelska',
-    '': 'Filens standard'
-  };
 
   /// Nästa värde i raden [i] ([step] 1 eller -1).
   GmLang cycle(int i, int step) {
-    final (key, _, values) = rows[i];
-    final keys = values.keys.toList();
-    final at = keys.indexOf(toJson()[key]!);
-    return GmLang.fromJson({...toJson(), key: keys[(at + step) % keys.length]});
+    final (key, values) = rows[i];
+    final at = values.indexOf(toJson()[key]!);
+    final to = values[(at + step) % values.length];
+    if (key != 'ui') return GmLang.fromJson({...toJson(), key: to});
+    // Ljud och text följer med språket, utom det man själv har valt.
+    final before = GmLang.forLanguage(ui).toJson();
+    return GmLang.fromJson({
+      'ui': to,
+      for (final e in toJson().entries)
+        if (e.key != 'ui' && e.value != before[e.key]) e.key: e.value
+    });
   }
 
-  String label(int i) => rows[i].$3[toJson()[rows[i].$1]] ?? '';
+  String label(int i) {
+    final key = rows[i].$1;
+    final value = toJson()[key]!;
+    return switch ((key, value)) {
+      // Språkets eget namn, så att man hittar tillbaka.
+      ('ui', _) => const {
+          'sv': 'Svenska',
+          'en': 'English',
+          'es': 'Español'
+        }[value]!,
+      (_, 'off') => gt('lang.off'),
+      (_, 'auto') => gt('lang.auto.$ui'),
+      ('sub2', '') => gt('lang.none'),
+      (_, '') => gt('lang.file'),
+      _ => gt('lang.$value'),
+    };
+  }
 }
 
 /// Ett spår, bara det som valet behöver.
@@ -152,10 +178,10 @@ int gmPickAudio(List<String> langs, GmLang want, {String? remembered}) {
 /// på ljudet som spelas.
 int gmPickSub(List<GmTrackInfo> subs, GmLang want, String audio,
     {String? remembered}) {
-  final sv = gmLangCode(audio) == 'sv';
+  final own = gmLangCode(audio) == want.ui;
   int find(String lang, {bool onlyForced = false}) {
-    // Svenskt ljud: den tvingade (skyltar, främmande repliker) först.
-    for (final forced in sv ? [true, false] : [false, true]) {
+    // Ljud på profilens språk: den tvingade (skyltar, främmande repliker) först.
+    for (final forced in own ? [true, false] : [false, true]) {
       if (onlyForced && !forced) continue;
       final i = subs
           .indexWhere((s) => gmLangCode(s.lang) == lang && s.forced == forced);
@@ -172,10 +198,10 @@ int gmPickSub(List<GmTrackInfo> subs, GmLang want, String audio,
   switch (want.sub) {
     case 'off':
       return -1;
-    case 'auto' when sv:
-      return find('sv', onlyForced: true);
+    case 'auto' when own:
+      return find(want.ui, onlyForced: true);
   }
-  for (final w in [want.sub == 'auto' ? 'sv' : want.sub, want.sub2]) {
+  for (final w in [want.sub == 'auto' ? want.ui : want.sub, want.sub2]) {
     if (w.isEmpty) continue;
     final i = find(w);
     if (i >= 0) return i;
@@ -218,9 +244,9 @@ List<({Map<String, dynamic> version, String why})> gmRankVersions(
                 ? 1
                 : 0;
     var text = 2;
-    if (want.sub != 'off' && !(want.sub == 'auto' && lang == 'sv')) {
+    if (want.sub != 'off' && !(want.sub == 'auto' && lang == want.ui)) {
       final has = {for (final s in subs) gmLangCode(s['lang'] as String?)};
-      text = has.contains(want.sub == 'auto' ? 'sv' : want.sub)
+      text = has.contains(want.sub == 'auto' ? want.ui : want.sub)
           ? 2
           : want.sub2.isNotEmpty && has.contains(want.sub2)
               ? 1
@@ -305,15 +331,14 @@ String gmChannels(int? n) => switch (n ?? 0) {
       2 => 'Stereo',
       6 => '5.1',
       8 => '7.1',
-      final n => '$n kan.'
+      final n => gt('info.channels', {'n': n})
     };
 
 String gmRate(num kbps) => kbps >= 1000
-    ? '${(kbps / 1000).toStringAsFixed(1).replaceAll('.', ',')} Mbit/s'
+    ? '${gmDecimal(kbps / 1000, 1)} Mbit/s'
     : '${kbps.round()} kbit/s';
 
-String gmSize(num bytes) =>
-    '${(bytes / 1e9).toStringAsFixed(1).replaceAll('.', ',')} GB';
+String gmSize(num bytes) => '${gmDecimal(bytes / 1e9, 1)} GB';
 
 String _hdrName(String k) => switch (k) {
       'dolby_vision' || 'dv' => 'Dolby Vision',
@@ -366,8 +391,9 @@ List<String> gmPlayingBadges(Map<Object?, Object?> stats, GmVodCaps caps,
     gmVideoCodec(s('mime')),
     gmSoundOut(stats, caps, audioCodec: audioCodec),
     name,
-    if (gmLangCode(audioLang).isNotEmpty) 'Ljud: ${gmLangName(audioLang)}',
-    if (sub != null) 'Text: $sub',
+    if (gmLangCode(audioLang).isNotEmpty)
+      gt('player.audioIs', {'lang': gmLangName(audioLang)}),
+    if (sub != null) gt('info.textIs', {'lang': sub}),
     service,
   ].where((x) => x.isNotEmpty).toList();
 }
@@ -432,15 +458,15 @@ List<String> gmVersionBadges(Map<String, dynamic> v, GmVodCaps caps) {
   final subs = [for (final a in v['subs'] as List? ?? const []) a as Map];
   Set<String> langs(List<Map> l) =>
       {for (final x in l) gmLangCode(x['lang'] as String?)}..remove('');
-  // Svenska och engelska nämns, resten räknas.
+  // Profilens språk och engelska nämns, resten räknas.
   String list(Set<String> s) {
     final named = [
-      for (final l in ['sv', 'en'])
-        if (s.contains(l)) _langNames[l]!
+      for (final l in {gmLanguage, 'en'})
+        if (s.contains(l)) gmLangName(l)
     ];
     final rest = s.length - named.length;
     if (named.isEmpty && rest == 1) return gmLangName(s.first);
-    if (named.isEmpty) return '$rest språk';
+    if (named.isEmpty) return gt('info.languages', {'n': rest});
     return '${named.join(', ')}${rest > 0 ? ' +$rest' : ''}';
   }
 
@@ -452,10 +478,13 @@ List<String> gmVersionBadges(Map<String, dynamic> v, GmVodCaps caps) {
     if (audio is Map)
       '${_versionSound(audio, caps)} ${gmAudioCodec('${audio['codec']}')}'
           .trim(),
-    if (al.isNotEmpty) 'Ljud: ${list(al)}',
+    if (al.isNotEmpty) gt('player.audioIs', {'lang': list(al)}),
     subs.isEmpty
-        ? 'Ingen text'
-        : 'Text: ${sl.isEmpty ? '${subs.length} spår' : list(sl)}',
+        ? gt('info.noText')
+        : gt('info.textIs', {
+            'lang':
+                sl.isEmpty ? gt('info.tracks', {'n': subs.length}) : list(sl)
+          }),
     if (v['kbps'] is num) gmRate(v['kbps'] as num),
     if (v['size'] is num) gmSize(v['size'] as num),
   ].where((x) => x.isNotEmpty).toList();
@@ -499,7 +528,7 @@ class GmInfoPanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Info om det som spelas',
+              Text(gt('info.title'),
                   style: gmStyle(24, weight: FontWeight.w600, color: gmMuted)),
               const SizedBox(height: 6),
               for (final (k, v) in rows)
@@ -546,11 +575,11 @@ List<(String, String)> gmInfoRows(
   final fps = n('frameRate') > 0 ? n('frameRate') : n('ptsFps');
   return [
     (
-      'Bild',
+      gt('info.picture'),
       [
         if (n('width') > 0) '${n('width')}×${n('height')}',
         if (fps > 0)
-          '${fps.toStringAsFixed(fps % 1 < .01 ? 0 : 2).replaceAll('.', ',')} b/s',
+          gt('info.fps', {'n': gmDecimal(fps, fps % 1 < .01 ? 0 : 2)}),
         gmVideoCodec(stats['mime'] as String?),
         if (n('width') > 0)
           gmHdr(stats['hdr'] as String? ?? '', caps,
@@ -558,24 +587,28 @@ List<(String, String)> gmInfoRows(
       ].where((x) => x.isNotEmpty).join(' · ')
     ),
     (
-      'Hämtar nu',
+      gt('info.download'),
       kbps == null
           ? '…'
           : kbps < 50
-              ? 'bufferten är full'
+              ? gt('info.bufferFull')
               : gmRate(kbps)
     ),
     if (gmSoundOut(stats, caps) case final out when out.isNotEmpty)
-      ('Ljud ut', out),
-    ('Buffert', '${(n('bufferedMs') / 1000).round()} s'),
+      (gt('info.soundOut'), out),
+    (gt('info.buffer'), '${(n('bufferedMs') / 1000).round()} s'),
     (
-      'Tappade bildrutor',
-      '${n('dropped').toInt()} av ${(n('rendered') + n('dropped')).toInt()}'
+      gt('info.dropped'),
+      gt('info.of', {
+        'n': n('dropped').toInt(),
+        'total': (n('rendered') + n('dropped')).toInt()
+      })
     ),
     if (n('rebuffers') > 0)
       (
-        'Avbrott',
-        '${n('rebuffers')} st, ${(n('rebufferMs') / 1000).round()} s'
+        gt('info.stalls'),
+        gt('info.stallsValue',
+            {'n': n('rebuffers'), 's': (n('rebufferMs') / 1000).round()})
       ),
   ];
 }

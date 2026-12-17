@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import 'gm_profiles.dart';
 import 'gm_region.dart';
 import 'gm_tracks.dart';
@@ -35,7 +36,8 @@ class _Edit {
 }
 
 class _GmProfileScreenState extends State<GmProfileScreen> {
-  static const _keys = ['ABCDEFGHIJ', 'KLMNOPQRST', 'UVWXYZÅÄÖ-'];
+  static List<String> get _keys =>
+      ['ABCDEFGHIJ', 'KLMNOPQRST', 'UVWXYZ${gt('search.letters')}-'];
 
   final _focus = FocusNode(debugLabel: 'gm-profiles');
   var _index = 0;
@@ -78,7 +80,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
       final at = _all.indexWhere((p) => p.id == GmProfiles.active?.id);
       if (at >= 0) _index = at;
       if (_index >= _count) _index = 0;
-      if (_all.isEmpty) _notice = 'Profilerna gick inte att hämta från hubben.';
+      if (_all.isEmpty) _notice = gt('profile.loadFailed');
     });
   }
 
@@ -141,8 +143,13 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
   void _open(GmProfile? p) {
     setState(() {
       _edit = p == null
-          ? _Edit(null, '', GmProfiles.colors[_all.length % 8], false,
-              const GmLang(), GmRegion.account.first)
+          ? _Edit(
+              null,
+              '',
+              GmProfiles.colors[_all.length % 8],
+              false,
+              GmLang.forLanguage(GmProfiles.accountLanguage),
+              GmRegion.account.first)
           : _Edit(p.id, p.name, p.color, p.kids, p.lang, p.region);
       _row = 0;
       _col = 0;
@@ -151,7 +158,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
   }
 
   /// Panelens rader: tre rader bokstäver, mellanslag/radera, färger,
-  /// barnprofil, fyra språkval, knappar.
+  /// barnprofil, språkvalen, knappar.
   int _len(int row) => switch (row) {
         0 || 1 || 2 => 10,
         3 => 2,
@@ -163,7 +170,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
   static final _last = 6 + GmLang.rows.length;
 
   List<String> get _buttons =>
-      ['Spara', if (_edit?.id != null && _all.length > 1) 'Ta bort', 'Avbryt'];
+      ['save', if (_edit?.id != null && _all.length > 1) 'delete', 'cancel'];
 
   KeyEventResult _editKey(LogicalKeyboardKey k, bool ok) {
     final e = _edit!;
@@ -211,10 +218,10 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
           }
         default:
           final b = _buttons[_col];
-          if (b == 'Avbryt') {
+          if (b == 'cancel') {
             _edit = null;
           } else {
-            unawaited(_save(delete: b == 'Ta bort'));
+            unawaited(_save(delete: b == 'delete'));
           }
       }
     } else if (k != LogicalKeyboardKey.arrowUp &&
@@ -232,7 +239,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
     final e = _edit!;
     final name = e.name.trim();
     if (!delete && name.isEmpty) {
-      setState(() => _notice = 'Skriv ett namn först.');
+      setState(() => _notice = gt('profile.needName'));
       return;
     }
     setState(() => _saving = true);
@@ -255,7 +262,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
         if (_index >= _count) _index = _count - 1;
       });
     } catch (_) {
-      if (mounted) setState(() => _notice = 'Profilen gick inte att spara.');
+      if (mounted) setState(() => _notice = gt('profile.saveFailed'));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -295,7 +302,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
             child: Stack(children: [
               Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text('Vem tittar?',
+                  Text(gt('profile.who'),
                       style: gmStyle(64, weight: FontWeight.w700)),
                   const SizedBox(height: 72),
                   Row(mainAxisSize: MainAxisSize.min, children: [
@@ -312,8 +319,8 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
                       _notice != null && _edit == null
                           ? _notice!
                           : _loading && _all.isEmpty
-                              ? 'Hämtar profiler…'
-                              : 'OK = välj profil        Håll OK = redigera',
+                              ? gt('profile.loading')
+                              : gt('profile.keys'),
                       style: gmStyle(22, color: const Color(0xFF9FB3C3))),
                 ]),
               ),
@@ -374,10 +381,10 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
           const SizedBox(height: 6),
           Text(
               p.kids
-                  ? 'Bara barninnehåll'
+                  ? gt('profile.kidsOnly')
                   : p.id == GmProfiles.active?.id
-                      ? 'Senast vald'
-                      : 'Egen Min lista',
+                      ? gt('profile.last')
+                      : gt('profile.ownList'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: gmStyle(20, color: const Color(0xFF9FB3C3))),
@@ -389,7 +396,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
         child: Column(children: [
           _avatar('+', const Color(0xFF1E3448), focused, dashed: true),
           const SizedBox(height: 16),
-          Text('Ny profil',
+          Text(gt('profile.new'),
               style: gmStyle(30,
                   weight: FontWeight.w600, color: focused ? gmAccent : gmText)),
           const SizedBox(height: 6),
@@ -462,7 +469,8 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(e.id == null ? 'Ny profil' : 'Redigera profil',
+                      Text(
+                          e.id == null ? gt('profile.new') : gt('profile.edit'),
                           style: gmStyle(22, color: gmMuted)),
                       const SizedBox(height: 4),
                       Text('${e.name}▏',
@@ -477,11 +485,11 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
                 for (var c = 0; c < 10; c++) _key(_keys[r][c], at(r, c)),
               ]),
             Row(children: [
-              _key('Mellanslag', at(3, 0), width: 280),
-              _key('Radera', at(3, 1), width: 208),
+              _key(gt('profile.space'), at(3, 0), width: 280),
+              _key(gt('profile.backspace'), at(3, 1), width: 208),
             ]),
             const SizedBox(height: 18),
-            Text('Färg', style: gmStyle(22, color: gmMuted)),
+            Text(gt('profile.colour'), style: gmStyle(22, color: gmMuted)),
             const SizedBox(height: 8),
             Row(children: [
               for (var c = 0; c < GmProfiles.colors.length; c++)
@@ -504,26 +512,25 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
             ]),
             const SizedBox(height: 18),
             Row(children: [
-              _key(
-                  e.kids
-                      ? '✓  Barnprofil: bara barninnehåll'
-                      : 'Barnprofil: nej',
+              _key(e.kids ? gt('profile.kidsYes') : gt('profile.kidsNo'),
                   at(5, 0),
                   width: 440),
               if (GmRegion.choices.length > 1)
-                _key('Region: ${GmRegion.name(e.region)}', at(5, 1),
+                _key(gt('profile.region', {'region': GmRegion.name(e.region)}),
+                    at(5, 1),
                     width: 376),
             ]),
             const SizedBox(height: 14),
             for (var i = 0; i < GmLang.rows.length; i++)
-              _choice(GmLang.rows[i].$2, e.lang.label(i), at(6 + i, 0)),
+              _choice(gt('lang.row.${GmLang.rows[i].$1}'), e.lang.label(i),
+                  at(6 + i, 0)),
             const SizedBox(height: 14),
             Row(children: [
               for (var c = 0; c < _buttons.length; c++)
-                _key(_buttons[c], at(_last, c), width: 200),
+                _key(gt('common.${_buttons[c]}'), at(_last, c), width: 200),
               const SizedBox(width: 16),
               if (_saving)
-                Text('Sparar…', style: gmStyle(22, color: gmMuted))
+                Text(gt('profile.saving'), style: gmStyle(22, color: gmMuted))
               else if (_notice != null)
                 Text(_notice!, style: gmStyle(22, color: gmFocusYellow)),
             ]),

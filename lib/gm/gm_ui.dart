@@ -10,6 +10,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/gm/gm_l10n.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
 import 'gm_auth.dart';
@@ -112,6 +113,16 @@ class _GmExpiryBanner extends StatelessWidget {
   }
 }
 
+/// Ritar om allt som visas, även sidor som ligger under: språket är bytt.
+void gmRebuildAll() {
+  void mark(Element e) {
+    e.markNeedsBuild();
+    e.visitChildren(mark);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(mark);
+}
+
 /// OK på fjärrkontrollen eller tangentbordet.
 bool gmIsSelectKey(LogicalKeyboardKey k) =>
     k == LogicalKeyboardKey.select ||
@@ -128,11 +139,12 @@ class GmTag extends StatelessWidget {
       this.size = 19,
       this.bold = false});
   const GmTag.live({super.key, this.size = 19})
-      : text = '● LIVE',
+      : text = '',
         color = gmLive,
         textColor = gmText,
         bold = true;
 
+  /// Tom = LIVE-märket, på profilens språk.
   final String text;
   final Color color;
   final Color textColor;
@@ -146,7 +158,7 @@ class GmTag extends StatelessWidget {
           horizontal: size * .63, vertical: size < 14 ? 2 : 5),
       decoration:
           BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
-      child: Text(text,
+      child: Text(text.isEmpty ? '● ${gt('tag.live')}' : text,
           style: gmStyle(size,
               weight: bold ? FontWeight.w700 : FontWeight.w600,
               color: textColor)),
@@ -287,33 +299,33 @@ class GmPlate extends StatelessWidget {
 
 /// En post i menyraden till vänster.
 class GmRailItem {
-  const GmRailItem(this.id, this.label, this.icon);
+  const GmRailItem(this.id, this.icon);
   final String id;
-  final String label;
+  String get label => gt('nav.$id');
   final IconData icon;
 }
 
 /// Menyvalen. Överst profilen (OK byter profil). "hem" är den blandade
 /// startsidan och "sverige" Live-start med kanalerna (TV-ikonen).
 const _gmRailAll = [
-  GmRailItem('profil', 'Byt profil', Icons.person_outline),
-  GmRailItem('sok', 'Sök', Icons.search),
-  GmRailItem('hem', 'Hem', Icons.home_outlined),
-  GmRailItem('tabla', 'Tablå', Icons.menu),
-  GmRailItem('sverige', 'TV', Icons.tv),
-  GmRailItem('film', 'Filmer', Icons.movie_outlined),
-  GmRailItem('serier', 'Serier', Icons.video_library_outlined),
-  GmRailItem('barn', 'Barn', Icons.child_care),
-  GmRailItem('sport', 'Sport', Icons.sports_soccer),
-  GmRailItem('ppv', 'PPV', Icons.receipt_long_outlined),
-  GmRailItem('konto', 'Konto', Icons.account_circle_outlined),
-  GmRailItem('installningar', 'Inställningar', Icons.settings_outlined),
+  GmRailItem('profil', Icons.person_outline),
+  GmRailItem('sok', Icons.search),
+  GmRailItem('hem', Icons.home_outlined),
+  GmRailItem('tabla', Icons.menu),
+  GmRailItem('sverige', Icons.tv),
+  GmRailItem('film', Icons.movie_outlined),
+  GmRailItem('serier', Icons.video_library_outlined),
+  GmRailItem('barn', Icons.child_care),
+  GmRailItem('sport', Icons.sports_soccer),
+  GmRailItem('ppv', Icons.receipt_long_outlined),
+  GmRailItem('konto', Icons.account_circle_outlined),
+  GmRailItem('installningar', Icons.settings_outlined),
 ];
 
 /// En barnprofil ser bara Barnsidan (och kan byta profil).
 const _gmRailKids = [
-  GmRailItem('profil', 'Byt profil', Icons.person_outline),
-  GmRailItem('barn', 'Barn', Icons.child_care),
+  GmRailItem('profil', Icons.person_outline),
+  GmRailItem('barn', Icons.child_care),
 ];
 
 List<GmRailItem> get gmRailItems => GmProfiles.kids ? _gmRailKids : _gmRailAll;
@@ -418,7 +430,10 @@ class GmRail extends StatelessWidget {
                                   name.substring(0, 1).toUpperCase(),
                               style: gmStyle(24, weight: FontWeight.w700)),
                         ),
-                        label(focused == i ? '$name · byt profil' : name,
+                        label(
+                            focused == i
+                                ? gt('nav.switchNamed', {'name': name})
+                                : name,
                             strong: true),
                       ]),
                     ),
@@ -554,11 +569,13 @@ class GmChannelCard extends StatelessWidget {
                       style: gmStyle(16, color: gmDim, height: 1.1)),
                 ),
                 if (playing)
-                  const Positioned(
-                      left: 0, top: 2, child: GmTag('VISAS', size: 12)),
+                  Positioned(
+                      left: 0,
+                      top: 2,
+                      child: GmTag(gt('tag.watching'), size: 12)),
               ]),
             ),
-            Text(p == null ? 'Ingen tablå' : _line(p),
+            Text(p == null ? gt('epg.none') : _line(p),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: gmStyle(19, height: 1.25)),
@@ -626,16 +643,16 @@ String gmClock(DateTime t) => '${gmTwo(t.hour)}:${gmTwo(t.minute)}';
 String gmShort(DateTime stop, DateTime now) {
   final secs = stop.difference(now).inSeconds;
   final m = (secs / 60).ceil();
-  if (secs <= 60) return '<1 min';
-  if (m < 60) return '$m min';
-  return '${m ~/ 60} tim${m % 60 > 0 ? ' ${m % 60} min' : ''}';
+  return secs <= 60 ? gt('time.underMinute') : gmMinutes(m);
 }
 
 /// "27 min kvar" / "1 tim 5 min kvar"
-String gmLeft(DateTime stop, DateTime now) => '${gmShort(stop, now)} kvar';
+String gmLeft(DateTime stop, DateTime now) =>
+    gt('time.left', {'time': gmShort(stop, now)});
 
 /// Nedräkning till en start: "om 12 min", "om 2 tim 5 min".
-String gmIn(DateTime start, DateTime now) => 'om ${gmShort(start, now)}';
+String gmIn(DateTime start, DateTime now) =>
+    gt('time.in', {'time': gmShort(start, now)});
 
 /// Andel av programmet som har gått.
 double gmProgressOf(DateTime start, DateTime stop, DateTime now) {
@@ -727,18 +744,50 @@ class GmNotice extends StatelessWidget {
   }
 }
 
-const _gmDays = ['mån', 'tis', 'ons', 'tors', 'fre', 'lör', 'sön'];
+String _gmDate(String format, String days, DateTime d) => gt(format, {
+      'day': gt(days).split(',')[d.weekday - 1],
+      'd': d.day,
+      'dd': gmTwo(d.day),
+      'm': d.month,
+      'mm': gmTwo(d.month),
+      'month': gt('months').split(',')[d.month - 1],
+      'y': d.year,
+    });
+
+/// "Torsdag 17/12", "Thursday 17 Dec", "Jueves 17/12".
+String gmLongDay(DateTime d) => _gmDate('date.day', 'days.long', d);
+
+/// "2026-12-17", "17 Dec 2026", "17/12/2026".
+String gmFullDate(DateTime d) => _gmDate('date.full', 'days.short', d);
+
+/// Dagen inne i en mening: "idag", "tors 17/12", "on Thu 17 Dec".
+String gmDayInText(DateTime day, DateTime now) =>
+    gmDayLabel(day, now, inText: true);
+
+/// "Matchen börjar idag 21:00 på TV4."
+String gmStartsText(String title, DateTime start, DateTime now,
+        [String? channel]) =>
+    gt(channel == null ? 'time.startsSay' : 'time.startsSayOn', {
+      'title': title,
+      'day': gmDayInText(start, now),
+      'time': gmClock(start),
+      'channel': channel,
+    });
 
 /// "Idag", "Igår", "Imorgon" eller "tors 17/12".
-String gmDayLabel(DateTime day, DateTime now) {
+String gmDayLabel(DateTime day, DateTime now, {bool inText = false}) {
   final a = DateTime(day.year, day.month, day.day);
   final b = DateTime(now.year, now.month, now.day);
   final d = a.difference(b).inHours / 24;
   final n = d.round();
-  if (n == 0) return 'Idag';
-  if (n == -1) return 'Igår';
-  if (n == 1) return 'Imorgon';
-  return '${_gmDays[a.weekday - 1]} ${a.day}/${a.month}';
+  final near = switch (n) {
+    0 => gt('time.today'),
+    -1 => gt('time.yesterday'),
+    1 => gt('time.tomorrow'),
+    _ => null
+  };
+  if (near != null) return inText ? near.toLowerCase() : near;
+  return _gmDate(inText ? 'date.dayInText' : 'date.day', 'days.short', a);
 }
 
 /// Kort i "Populärt på TV just nu": programbild 340×191, titel, tid,
@@ -794,7 +843,7 @@ class GmProgramCard extends StatelessWidget {
                               : GmTag(
                                   p.start.difference(now) <
                                           const Duration(hours: 3)
-                                      ? 'SNART'
+                                      ? gt('tag.soon')
                                       : gmClock(p.start),
                                   size: 16)),
                     if (p != null && live)
