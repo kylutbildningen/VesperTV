@@ -10,6 +10,7 @@ class EpgProgram {
     required this.stop,
     this.description,
     this.extra,
+    this.live = false,
   });
 
   final String channelId;
@@ -19,6 +20,9 @@ class EpgProgram {
   /// Vesper GM: picture, categories, season / episode and sub-title from
   /// the guide (lib/gm/gm_epg_extra.dart); null when the guide has none.
   final EpgExtra? extra;
+
+  /// Vesper GM: the guide's title began with "Live:" (taken off [title]).
+  final bool live;
   final DateTime start;
   final DateTime stop;
 

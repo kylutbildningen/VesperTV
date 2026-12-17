@@ -14,6 +14,7 @@ import 'channel_name_events.dart';
 import 'perf_diagnostics.dart';
 import 'startup_jobs.dart';
 import 'user_activity.dart';
+import '../utils/alpha_build.dart';
 import '../utils/constants.dart';
 import 'epg_database.dart';
 import 'epg_channel_info.dart';
@@ -46,11 +47,13 @@ String normalizeEpgId(String id) => id.trim().toLowerCase();
 EpgProgram _toProgram(EpgRow r) {
   // Vesper GM: the guide's extras ride behind the description (gm_epg_extra.dart).
   final (description, extra) = unpackEpgExtra(r.description);
+  final (title, live) = kGmBuild ? gmSplitLive(r.title) : (r.title, false);
   return EpgProgram(
     channelId: r.channelId,
-    title: r.title,
+    title: title,
     description: description,
     extra: extra,
+    live: live,
     start: DateTime.fromMillisecondsSinceEpoch(r.startMs),
     stop: DateTime.fromMillisecondsSinceEpoch(r.stopMs),
   );

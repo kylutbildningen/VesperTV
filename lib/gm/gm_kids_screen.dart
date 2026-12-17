@@ -188,7 +188,7 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
     final per = s.isVod
         ? 8
         : s.channels
-            ? 6
+            ? GmChannelCard.perRow
             : 4;
     var first = _first[s.title] ?? 0;
     if (i < first) first = i;
@@ -471,7 +471,7 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
     final per = s.isVod
         ? 8
         : s.channels
-            ? 6
+            ? GmChannelCard.perRow
             : 4;
     return Opacity(
       opacity: here ? 1 : .55,
@@ -498,7 +498,9 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
                           i++)
                         Padding(
                           padding: EdgeInsets.only(
-                              right: s.channels ? 20 : 28, top: 4, left: 2),
+                              right: s.channels ? GmChannelCard.gap : 28,
+                              top: 4,
+                              left: 2),
                           child: s.isVod
                               ? SizedBox(
                                   height: 258,
@@ -526,18 +528,12 @@ class _GmKidsScreenState extends State<GmKidsScreen> {
 
   Widget _channelCard(GmNowItem item, bool focused, DateTime now) {
     final c = item.channel;
-    final p = item.program;
-    final n = _epg.getNextProgram(c.epgId);
     return GmChannelCard(
-      name: c.name,
-      logoUrl: c.logoUrl,
-      number: c.number?.toString() ?? '',
-      now: p == null ? c.name : '${gmClock(p.start)} ${p.title}',
-      next: n == null ? '' : '${gmClock(n.start)} ${n.title}',
-      left: p == null ? '' : gmShort(p.stop, now),
-      progress: p == null ? null : gmProgressOf(p.start, p.stop, now),
-      focused: focused,
-    );
+        channel: c,
+        program: item.program,
+        next: _epg.getNextProgram(c.epgId),
+        now: now,
+        focused: focused);
   }
 }
 

@@ -225,7 +225,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
 
   /// Kort som får plats i bredd.
   int _per(GmVodRow r) => r.isLocal
-      ? (r.id == 'tv' ? 6 : 4)
+      ? (r.id == 'tv' ? GmChannelCard.perRow : 4)
       : switch (r.type) {
           'wide' => 5,
           'top10' => 6,
@@ -234,7 +234,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
         };
 
   double _height(GmVodRow r) => r.isLocal
-      ? (r.id == 'tv' ? 262 : 322)
+      ? (r.id == 'tv' ? 210 : 322)
       : switch (r.type) {
           'wide' => 290,
           'top10' => 300,
@@ -703,18 +703,12 @@ class _GmVodScreenState extends State<GmVodScreen> {
       }
       if (r.isLocal && r.id == 'tv') {
         final c = _channels[i];
-        final p = _epg.getCurrentProgram(c.epgId);
-        final nx = _epg.getNextProgram(c.epgId);
         return GmChannelCard(
-          name: c.name,
-          logoUrl: c.logoUrl,
-          number: c.number?.toString() ?? '',
-          now: p == null ? c.name : '${gmClock(p.start)} ${p.title}',
-          next: nx == null ? '' : '${gmClock(nx.start)} ${nx.title}',
-          left: p == null ? '' : gmShort(p.stop, now),
-          progress: p == null ? null : gmProgressOf(p.start, p.stop, now),
-          focused: i == focused,
-        );
+            channel: c,
+            program: _epg.getCurrentProgram(c.epgId),
+            next: _epg.getNextProgram(c.epgId),
+            now: now,
+            focused: i == focused);
       }
       if (r.isLocal) {
         return GmEventCard(_events[i],
@@ -730,7 +724,7 @@ class _GmVodScreenState extends State<GmVodScreen> {
     final gap = r.isServices
         ? 30.0
         : r.isLocal
-            ? (r.id == 'tv' ? 20.0 : 30.0)
+            ? (r.id == 'tv' ? GmChannelCard.gap : 30.0)
             : switch (r.type) { 'wide' => 24.0, 'top10' => 20.0, _ => 26.0 };
     return Opacity(
       opacity: here ? 1 : .55,

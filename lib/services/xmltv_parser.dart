@@ -176,6 +176,7 @@ Future<XmltvParseResult> parseXmltv(
   String? progEpisode;
   String? progEpisodeSystem;
   String? progSubtitle;
+  String? progDate;
   var progCategories = <String>[];
   String? catalogChannelId;
   String? catalogDisplayName;
@@ -204,7 +205,8 @@ Future<XmltvParseResult> parseXmltv(
               episodeRaw: progEpisode == null
                   ? null
                   : '${progEpisodeSystem ?? ''}:${progEpisode.trim()}',
-              subtitle: progSubtitle)
+              subtitle: progSubtitle,
+              date: progDate)
           : cleanDesc;
       if (!now.isBefore(start) && now.isBefore(stop)) {
         nowPlaying[channelId] = EpgProgram(
@@ -292,6 +294,7 @@ Future<XmltvParseResult> parseXmltv(
         progEpisode = null;
         progEpisodeSystem = null;
         progSubtitle = null;
+        progDate = null;
         progCategories = <String>[];
         currentTextTag = null;
         for (final attr in event.attributes) {
@@ -335,6 +338,7 @@ Future<XmltvParseResult> parseXmltv(
           (event.name == 'image' ||
               event.name == 'category' ||
               event.name == 'sub-title' ||
+              event.name == 'date' ||
               event.name == 'episode-num')) {
         currentTextTag = event.name;
         if (event.name == 'category') progCategories.add('');
@@ -371,6 +375,8 @@ Future<XmltvParseResult> parseXmltv(
         progCategories.last += event.value;
       } else if (currentTextTag == 'sub-title') {
         progSubtitle = (progSubtitle ?? '') + event.value;
+      } else if (currentTextTag == 'date') {
+        progDate = (progDate ?? '') + event.value;
       } else if (currentTextTag == 'episode-num') {
         progEpisode = (progEpisode ?? '') + event.value;
       } else if (currentTextTag == 'display-name' &&
@@ -386,6 +392,7 @@ Future<XmltvParseResult> parseXmltv(
           event.name == 'image' ||
           event.name == 'category' ||
           event.name == 'sub-title' ||
+          event.name == 'date' ||
           event.name == 'episode-num') {
         currentTextTag = null;
       } else if (event.name == 'display-name') {

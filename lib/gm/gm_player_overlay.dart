@@ -57,10 +57,8 @@ class GmPlayerView extends StatefulWidget {
 }
 
 class _GmPlayerViewState extends State<GmPlayerView> {
-  static const _stripPitch = GmChannelCard.width + 20;
-
   final _focus = FocusNode(debugLabel: 'gm-player');
-  final _stripWin = GmRowWindow(_stripPitch, 6);
+  final _stripWin = GmRowWindow(GmChannelCard.pitch, GmChannelCard.perRow);
   late PlaybackService _playback;
   late EpgService _epg;
 
@@ -899,7 +897,7 @@ class _GmPlayerViewState extends State<GmPlayerView> {
       Positioned(
         left: 80,
         right: 80,
-        bottom: 262,
+        bottom: 210,
         child: Row(children: [
           Expanded(
             child: Text(
@@ -918,39 +916,27 @@ class _GmPlayerViewState extends State<GmPlayerView> {
         left: 60,
         right: 0,
         bottom: 54,
-        height: 192,
+        height: 140,
         child: ListView.builder(
           controller: _stripWin.controller,
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.only(left: 20, right: 40),
           itemCount: _channels.length,
-          itemExtent: _stripPitch,
+          itemExtent: GmChannelCard.pitch,
           itemBuilder: (context, i) {
             final ch = _channels[i];
-            final cp = _epg.getCurrentProgram(ch.epgId);
             final focused = i == _stripIndex;
             return Align(
               alignment: Alignment.centerLeft,
               child: Transform.scale(
                 scale: focused ? 1.06 : 1,
                 child: GmChannelCard(
-                  name: ch.name,
-                  logoUrl: ch.logoUrl,
-                  number: ch.number?.toString() ?? '',
-                  now: cp?.title ?? ch.name,
-                  next: () {
-                    final nx = _epg.getNextProgram(ch.epgId);
-                    return ch.id == _live.id
-                        ? 'Visas nu'
-                        : nx == null
-                            ? ''
-                            : '${gmClock(nx.start)} ${nx.title}';
-                  }(),
-                  left: cp == null ? '' : gmShort(cp.stop, now),
-                  progress:
-                      cp == null ? null : gmProgressOf(cp.start, cp.stop, now),
-                  focused: focused,
-                ),
+                    channel: ch,
+                    program: _epg.getCurrentProgram(ch.epgId),
+                    next: _epg.getNextProgram(ch.epgId),
+                    now: now,
+                    focused: focused,
+                    playing: ch.id == _live.id),
               ),
             );
           },

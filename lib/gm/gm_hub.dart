@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import '../models/channel.dart';
 import 'gm_auth.dart';
+import 'gm_epg_extra.dart';
 import 'gm_region.dart';
 
 const String kGmHubUrl = String.fromEnvironment('GM_HUB_URL');
@@ -97,7 +98,7 @@ class GmSportEvent {
   final List<GmChannelRef> channels;
 
   factory GmSportEvent.fromJson(Map<String, dynamic> j) => GmSportEvent(
-        title: j['title'] as String? ?? '',
+        title: gmSplitLive(j['title'] as String? ?? '').$1,
         league: j['league'] as String? ?? '',
         sport: j['sport'] as String? ?? 'Övrigt',
         start: DateTime.parse(j['start'] as String).toLocal(),

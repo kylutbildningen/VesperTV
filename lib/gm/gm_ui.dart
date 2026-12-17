@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import '../models/channel.dart';
 import '../models/epg_program.dart';
 import 'gm_auth.dart';
+import 'gm_epg_extra.dart';
 import 'gm_profiles.dart';
 
 const gmBg = Color(0xFF06101A);
@@ -25,7 +26,7 @@ const gmAccent = Color(0xFF4FD1C5);
 const gmLive = Color(0xFFD93A4A);
 const gmChip = Color(0xD9285A7D);
 const gmChipSolid = Color(0xFF285A7D);
-const gmChanCard = Color(0xE01E4868);
+const gmChanCard = Color(0xA6203448);
 const gmPanel = Color(0xFF0E1C2B);
 
 const gmCanvasSize = Size(1920, 1080);
@@ -141,7 +142,8 @@ class GmTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: size * .63, vertical: 5),
+      padding: EdgeInsets.symmetric(
+          horizontal: size * .63, vertical: size < 14 ? 2 : 5),
       decoration:
           BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
       child: Text(text,
@@ -235,6 +237,32 @@ class GmImage extends StatelessWidget {
       placeholder: (_, __) => empty,
       errorWidget: (_, __, ___) => empty,
     );
+  }
+}
+
+/// Programbilden bakom heron: bred och utan inbränd titel när den finns
+/// ([gmHeroImages]), annars guidens egen.
+class GmHeroImage extends StatelessWidget {
+  const GmHeroImage(this.url, {super.key, required this.fallback});
+  final String? url;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget at(List<String> urls) => urls.isEmpty
+        ? fallback
+        : CachedNetworkImage(
+            imageUrl: urls.first,
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            memCacheWidth: 1500,
+            fadeInDuration: const Duration(milliseconds: 120),
+            fadeOutDuration: Duration.zero,
+            placeholder: (_, __) => fallback,
+            errorWidget: (_, __, ___) => at(urls.sublist(1)),
+          );
+    final urls = gmHeroImages(url);
+    return KeyedSubtree(key: ValueKey(urls.firstOrNull), child: at(urls));
   }
 }
 
@@ -462,85 +490,100 @@ class _RailButton extends StatelessWidget {
   }
 }
 
-/// Kanalkortet i raden, 250×168: loggan direkt på kortet (ingen ruta), nu,
-/// förlopp med tid kvar till höger, nästa.
+/// Kanalkortet i raderna, ungefär 2:1 så att sju får plats i bredd: loggan
+/// direkt på kortet, programmet nu, förlopp med tid kvar, nästa program.
 class GmChannelCard extends StatelessWidget {
   const GmChannelCard(
       {super.key,
-      required this.name,
-      required this.logoUrl,
-      required this.number,
-      required this.now,
+      required this.channel,
+      required this.program,
       required this.next,
-      required this.progress,
+      required this.now,
       required this.focused,
-      this.left = '',
+      this.playing = false,
       this.onTap});
-  final String name;
-  final String? logoUrl;
-  final String number;
-  final String now;
-  final String next;
-  final double? progress;
-
-  /// Tid kvar, till höger om förloppsraden ("27 min").
-  final String left;
+  final Channel channel;
+  final EpgProgram? program;
+  final EpgProgram? next;
+  final DateTime now;
   final bool focused;
+
+  /// Kanalen som visas just nu (spelarens kanalremsa).
+  final bool playing;
   final VoidCallback? onTap;
 
-  static const width = 250.0;
-  static const height = 168.0;
+  static const width = 228.0;
+  static const height = 116.0;
+  static const gap = 14.0;
+  static const pitch = width + gap;
+
+  /// Hela kort i en rad över skärmen.
+  static const perRow = 7;
+
+  static String _line(EpgProgram p) => '${gmClock(p.start)} ${p.title}';
 
   @override
   Widget build(BuildContext context) {
+    final p = program;
+    final n = next;
     return GestureDetector(
       onTap: onTap,
       child: Container(
         width: width,
         height: height,
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+        padding: const EdgeInsets.fromLTRB(9, 3, 9, 4),
         decoration: BoxDecoration(
           color: gmChanCard,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
-              color: focused ? gmText : Colors.transparent, width: 4),
+              color: focused ? gmText : Colors.transparent, width: 3),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: 70,
+            Expanded(
               child: Stack(children: [
+                // Loggans duk har 4 % marginal: 48 ger 40 % av kortet.
                 Positioned.fill(
-                    child: GmLogo(logoUrl, name: name, height: 70, size: 28)),
+                    child: GmLogo(channel.logoUrl,
+                        name: channel.name, height: 48, size: 22)),
                 Positioned(
                   right: 0,
-                  top: 0,
-                  child: Text(number,
-                      style:
-                          gmStyle(17, weight: FontWeight.w600, color: gmDim)),
+                  top: 1,
+                  child: Text(channel.number?.toString() ?? '',
+                      style: gmStyle(14, color: gmDim, height: 1.1)),
                 ),
+                if (playing)
+                  const Positioned(
+                      left: 0, top: 2, child: GmTag('VISAS', size: 11))
+                else if (p != null && p.live)
+                  const Positioned(
+                      left: 0, top: 2, child: GmTag.live(size: 11)),
               ]),
             ),
-            const Spacer(),
-            Text(now,
+            Text(p == null ? channel.name : _line(p),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: gmStyle(19, weight: FontWeight.w600)),
-            const SizedBox(height: 5),
-            Row(children: [
-              Expanded(child: GmProgress(progress ?? 0)),
-              if (left.isNotEmpty) ...[
-                const SizedBox(width: 10),
-                Text(left,
-                    style: gmStyle(16, weight: FontWeight.w600, color: gmDim)),
-              ],
-            ]),
-            const SizedBox(height: 4),
-            Text(next,
+                style: gmStyle(16, height: 1.2)),
+            SizedBox(
+              height: 15,
+              child: Row(children: [
+                Expanded(
+                    child: GmProgress(
+                        p == null ? 0 : gmProgressOf(p.start, p.stop, now),
+                        height: 3,
+                        radius: 1.5)),
+                if (p != null) ...[
+                  const SizedBox(width: 8),
+                  Text(gmShort(p.stop, now),
+                      style: gmStyle(13, color: gmDim, height: 1.1)),
+                ],
+              ]),
+            ),
+            Text(n == null ? '' : _line(n),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: gmStyle(17, color: gmDim)),
+                style: gmStyle(15, color: gmDim, height: 1.2)),
           ],
         ),
       ),
@@ -701,7 +744,8 @@ String gmDayLabel(DateTime day, DateTime now) {
   return '${_gmDays[a.weekday - 1]} ${a.day}/${a.month}';
 }
 
-/// Kort i "Populärt på TV just nu": programbild 340×191, titel, tid, kanal.
+/// Kort i "Populärt på TV just nu": programbild 340×191, titel, tid,
+/// kanalens logga.
 class GmProgramCard extends StatelessWidget {
   const GmProgramCard(
       {super.key,
@@ -786,15 +830,23 @@ class GmProgramCard extends StatelessWidget {
                               : '${gmDayLabel(p.start, now)} ${gmClock(p.start)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: gmStyle(19, color: gmMuted)),
+                      style: gmStyle(17, color: gmMuted)),
                 ),
-                const SizedBox(width: 10),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 130),
-                  child: Text(channel.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: gmStyle(19, weight: FontWeight.w700)),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 72,
+                  height: 30,
+                  child: GmImage(channel.logoUrl,
+                      fit: BoxFit.contain,
+                      alignment: Alignment.centerRight,
+                      cacheWidth: 144,
+                      fallback: Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(channel.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: gmStyle(16, weight: FontWeight.w600)),
+                      )),
                 ),
               ],
             ),

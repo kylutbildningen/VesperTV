@@ -6,7 +6,9 @@
 // databasens rader (EpgRow används på många ställen) packas det extra in sist
 // i beskrivningen, efter ett skiljetecken som aldrig finns i vanlig text:
 //
-//   beskrivning \u001F bild \u001F kategori|kategori \u001F avsnitt \u001F undertitel
+//   beskrivning \u001F bild \u001F kategori|kategori \u001F avsnitt \u001F undertitel \u001F år
+//
+// Året står bara med när guiden har det.
 //
 // `_toProgram` i epg_service.dart packar upp det igen, så resten av appen ser
 // en vanlig beskrivning och GM-skärmarna läser [EpgProgram.extra].
@@ -21,6 +23,7 @@ class EpgExtra {
     this.categories = const [],
     this.episodeRaw,
     this.subtitle,
+    this.year,
   });
 
   /// Programbildens adress.
@@ -35,11 +38,15 @@ class EpgExtra {
 
   final String? subtitle;
 
+  /// Produktionsår.
+  final int? year;
+
   bool get isEmpty =>
       image == null &&
       categories.isEmpty &&
       episodeRaw == null &&
-      subtitle == null;
+      subtitle == null &&
+      year == null;
 
   /// (säsong, avsnitt), ettbaserat; null där guiden inte anger det.
   (int?, int?) get seasonEpisode {
@@ -89,6 +96,124 @@ class EpgExtra {
     }
     return best;
   }
+
+  /// Typ av program: Sport, Film eller Serie; null när guiden inte säger det.
+  String? get kind {
+    final c = [for (final x in categories) x.toLowerCase()];
+    if (c.any((x) => gmCategoryOf(x) == 'Sport')) return 'Sport';
+    if (c.any((x) => x == 'movie' || x == 'film' || x == 'movies')) {
+      return 'Film';
+    }
+    return c.any((x) => x == 'series' || x == 'serie') ? 'Serie' : null;
+  }
+
+  /// Den mest talande genren på svenska, annan än [kind].
+  String? get genre {
+    String? broad;
+    for (final c in categories) {
+      final g = _genres[c.trim().toLowerCase()];
+      if (g != null && g != kind) return g;
+      broad ??= gmCategoryOf(c);
+    }
+    if (broad == 'Serier' || broad == kind) return null;
+    return broad;
+  }
+}
+
+/// Guidens genrer på svenska. De breda (Kids, Entertainment, Special) står
+/// inte här: de används bara när inget mer talande finns.
+const _genres = {
+  'soccer': 'Fotboll',
+  'football': 'Fotboll',
+  'hockey': 'Ishockey',
+  'ice hockey': 'Ishockey',
+  'handball': 'Handboll',
+  'basketball': 'Basket',
+  'tennis': 'Tennis',
+  'golf': 'Golf',
+  'motorsports': 'Motorsport',
+  'motor sports': 'Motorsport',
+  'auto racing': 'Motorsport',
+  'equestrian': 'Ridsport',
+  'skiing': 'Skidor',
+  'biathlon': 'Skidskytte',
+  'boxing': 'Boxning',
+  'sports talk': 'Sportprat',
+  'news': 'Nyheter',
+  'newsmagazine': 'Nyheter',
+  'weather': 'Väder',
+  'public affairs': 'Samhälle',
+  'bus./financial': 'Ekonomi',
+  'documentary': 'Dokumentär',
+  'nature': 'Natur',
+  'animals': 'Djur',
+  'history': 'Historia',
+  'science': 'Vetenskap',
+  'travel': 'Resor',
+  'animated': 'Animerat',
+  'comedy': 'Komedi',
+  'sitcom': 'Komedi',
+  'drama': 'Drama',
+  'crime': 'Krim',
+  'crime drama': 'Krim',
+  'mystery': 'Mysterium',
+  'thriller': 'Thriller',
+  'action': 'Action',
+  'adventure': 'Äventyr',
+  'fantasy': 'Fantasy',
+  'science fiction': 'Science fiction',
+  'horror': 'Skräck',
+  'romance': 'Romantik',
+  'western': 'Western',
+  'soap': 'Såpa',
+  'reality': 'Reality',
+  'talk': 'Pratshow',
+  'interview': 'Intervju',
+  'game show': 'Frågesport',
+  'music': 'Musik',
+  'cooking': 'Mat',
+  'matlagning': 'Mat',
+  'fashion': 'Mode',
+  'house/garden': 'Hem och trädgård',
+  'how-to': 'Gör det själv',
+  'exercise': 'Träning',
+  'religious': 'Livsåskådning',
+};
+
+final _livePrefix = RegExp(
+    r'^\s*(?:live|direkt|direktsänt|direktsändning|en directo|directo|en vivo)'
+    r'\s*(?::|\||[-–—](?=\s))\s*',
+    caseSensitive: false);
+
+/// Titeln utan "Live:", "LIVE -", "Direkt:" först, och om den hade det.
+/// "Live at the Apollo" är en titel och lämnas.
+(String, bool) gmSplitLive(String title) {
+  final m = _livePrefix.firstMatch(title);
+  if (m == null || m.end >= title.length) return (title, false);
+  return (title.substring(m.end), true);
+}
+
+final _offAir = RegExp(
+    r'^\s*(?:sändningsuppehåll|programuppehåll|uppehåll|ingen sändning|'
+    r'inget program|sändningen är slut|sin emisión|sin programación|'
+    r'fin de emisión|cierre(?: de emisión)?|no programmes?|off air)\s*[.!]?\s*$',
+    caseSensitive: false);
+
+/// Guidens platshållare när kanalen inte sänder något.
+bool gmIsOffAir(String title) => _offAir.hasMatch(title);
+
+/// Bilderna till heron i den ordning de ska provas: bred och utan text först.
+///
+/// Guidens bilder från Gracenote har oftast titeln inbränd
+/// (p123_b_h10_ab.jpg); samma program har nästan alltid en bild utan text
+/// (p123_i_h9_aa.jpg). En källa med bara smala affischer ger ingen bild.
+List<String> gmHeroImages(String? image) {
+  if (image == null || image.contains('emisiondof6.com')) return const [];
+  final m =
+      RegExp(r'^(https?://[a-z]+\.tmsimg\.com/assets/p\d+)_([a-z]+)_h\d+_')
+          .firstMatch(image);
+  if (m == null || m[2] == 'i') return [image];
+  return ['${m[1]}_i_h9_aa.jpg?w=1440&h=1080', image];
 }
 
 /// Vilken kategori som vinner när ett program har flera.
@@ -231,12 +356,18 @@ String? packEpgExtra(
   List<String> categories = const [],
   String? episodeRaw,
   String? subtitle,
+  String? date,
 }) {
   final img = image == null ? '' : _clean(image);
   final cats = categories.map(_clean).where((c) => c.isNotEmpty).take(4);
   final ep = episodeRaw == null ? '' : _clean(episodeRaw);
   final sub = subtitle == null ? '' : _clean(subtitle);
-  if (img.isEmpty && cats.isEmpty && ep.isEmpty && sub.isEmpty) {
+  final year = RegExp(r'^\s*((?:19|20)\d\d)').firstMatch(date ?? '')?[1];
+  if (img.isEmpty &&
+      cats.isEmpty &&
+      ep.isEmpty &&
+      sub.isEmpty &&
+      year == null) {
     return description;
   }
   return [
@@ -244,7 +375,8 @@ String? packEpgExtra(
     img,
     cats.join('|'),
     ep,
-    sub
+    sub,
+    if (year != null) year,
   ].join(kEpgExtraSep);
 }
 
@@ -263,6 +395,7 @@ String? packEpgExtra(
     categories: field(2)?.split('|') ?? const [],
     episodeRaw: field(3),
     subtitle: field(4),
+    year: int.tryParse(field(5) ?? ''),
   );
   return (field(0), extra.isEmpty ? null : extra);
 }

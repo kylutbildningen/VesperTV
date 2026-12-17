@@ -402,7 +402,7 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
         Padding(
           padding: const EdgeInsets.only(left: 20),
           child: SizedBox(
-            height: r.isChannels ? 196 : 290,
+            height: r.isChannels ? 144 : 290,
             child: ClipRect(
               child: OverflowBox(
                 alignment: Alignment.topLeft,
@@ -415,7 +415,9 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
                           i++)
                         Padding(
                           padding: EdgeInsets.only(
-                              right: r.isChannels ? 20 : 22, top: 4, left: 2),
+                              right: r.isChannels ? GmChannelCard.gap : 22,
+                              top: 4,
+                              left: 2),
                           child: r.isChannels
                               ? _channel(r.channels[i], i == focused, now)
                               : SizedBox(
@@ -435,17 +437,11 @@ class _GmSearchScreenState extends State<GmSearchScreen> {
   }
 
   Widget _channel(Channel c, bool focused, DateTime now) {
-    final p = _epg.getCurrentProgram(c.epgId);
-    final n = _epg.getNextProgram(c.epgId);
     return GmChannelCard(
-      name: c.name,
-      logoUrl: c.logoUrl,
-      number: c.number?.toString() ?? '',
-      now: p == null ? c.name : '${gmClock(p.start)} ${p.title}',
-      next: n == null ? '' : '${gmClock(n.start)} ${n.title}',
-      left: p == null ? '' : gmShort(p.stop, now),
-      progress: p == null ? null : gmProgressOf(p.start, p.stop, now),
-      focused: focused,
-    );
+        channel: c,
+        program: _epg.getCurrentProgram(c.epgId),
+        next: _epg.getNextProgram(c.epgId),
+        now: now,
+        focused: focused);
   }
 }

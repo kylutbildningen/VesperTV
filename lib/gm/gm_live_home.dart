@@ -56,7 +56,7 @@ class GmLiveHome extends StatefulWidget {
 class _GmLiveHomeState extends State<GmLiveHome>
     implements GmHome, GuideTarget {
   final _focus = FocusNode(debugLabel: 'gm-home');
-  final _chanWin = GmRowWindow(_chanPitch, 6);
+  final _chanWin = GmRowWindow(GmChannelCard.pitch, GmChannelCard.perRow);
   final _popWin = GmRowWindow(_popPitch, 4);
 
   late PlaylistManager _manager;
@@ -84,7 +84,9 @@ class _GmLiveHomeState extends State<GmLiveHome>
   /// Tills fjärrkontrollen har använts står markeringen på första kanalen.
   var _touched = false;
 
-  static const _chanPitch = GmChannelCard.width + 20;
+  /// "Tryck NED för mer innehåll" visas tills NED har använts i innehållet.
+  static var _hintDone = false;
+
   static const _popPitch = 340.0 + 32;
 
   @override
@@ -395,6 +397,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
   }
 
   KeyEventResult _vertical(int step) {
+    if (step > 0 && _zone != _Zone.rail) _hintDone = true;
     switch (_zone) {
       case _Zone.rail:
         _railIndex = (_railIndex + step).clamp(0, gmRailItems.length - 1);
@@ -623,10 +626,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
                 width: 1500,
                 height: 760,
                 child: RepaintBoundary(
-                  child: GmImage(_heroImage,
-                      cacheWidth: 1500,
-                      alignment: Alignment.topCenter,
-                      fallback: const _HeroPlate()),
+                  child: GmHeroImage(_heroImage, fallback: const _HeroPlate()),
                 ),
               ),
               const Positioned.fill(
@@ -651,16 +651,25 @@ class _GmLiveHomeState extends State<GmLiveHome>
               Positioned(
                 left: 140,
                 right: 0,
-                top: 478,
-                height: 192,
+                top: 528,
+                height: 140,
                 child: _channelRow(now),
               ),
               Positioned(
                 left: 140,
                 right: 0,
-                top: 720,
+                top: 690,
                 child: _popularRow(now),
               ),
+              if (!_hintDone && _popular.isNotEmpty && _notice == null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 18,
+                  child: Text('Tryck NED för mer innehåll',
+                      textAlign: TextAlign.center,
+                      style: gmStyle(19, color: gmMuted)),
+                ),
               Positioned(
                 left: 0,
                 top: 0,
@@ -753,28 +762,22 @@ class _GmLiveHomeState extends State<GmLiveHome>
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.only(left: 20, right: 40),
       itemCount: _channels.length,
-      itemExtent: _chanPitch,
+      itemExtent: GmChannelCard.pitch,
       itemBuilder: (context, i) {
         final c = _channels[i];
-        final p = _epg.getCurrentProgram(c.epgId);
-        final n = _epg.getNextProgram(c.epgId);
         final focused = focusedHere && i == _chanIndex;
         final card = GmChannelCard(
-          name: c.name,
-          logoUrl: c.logoUrl,
-          number: c.number?.toString() ?? '',
-          now: p == null ? c.name : '${gmClock(p.start)} ${p.title}',
-          next: n == null ? '' : '${gmClock(n.start)} ${n.title}',
-          left: p == null ? '' : gmShort(p.stop, now),
-          progress: p == null ? null : gmProgressOf(p.start, p.stop, now),
-          focused: focused,
-          onTap: () {
-            _zone = _Zone.channels;
-            _chanIndex = i;
-            _moved();
-            _play(c, _channels);
-          },
-        );
+            channel: c,
+            program: _epg.getCurrentProgram(c.epgId),
+            next: _epg.getNextProgram(c.epgId),
+            now: now,
+            focused: focused,
+            onTap: () {
+              _zone = _Zone.channels;
+              _chanIndex = i;
+              _moved();
+              _play(c, _channels);
+            });
         return Align(
           alignment: Alignment.centerLeft,
           child: Transform.scale(
@@ -782,7 +785,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
             alignment: Alignment.centerLeft,
             // Kortet efter det markerade flyttas åt sidan av förstoringen.
             child: Transform.translate(
-              offset: Offset(focusedHere && i > _chanIndex ? 20 : 0, 0),
+              offset: Offset(focusedHere && i > _chanIndex ? 18 : 0, 0),
               child: card,
             ),
           ),
@@ -867,8 +870,13 @@ class _HeroShade extends StatelessWidget {
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [gmBg, Color(0x5906101A), Color(0x0006101A)],
-              stops: [.18, .55, 1],
+              colors: [
+                gmBg,
+                Color(0xD906101A),
+                Color(0x4006101A),
+                Color(0x0006101A)
+              ],
+              stops: [.2, .42, .7, 1],
             ),
           ),
         ),
@@ -877,8 +885,8 @@ class _HeroShade extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
-              colors: [gmBg, Color(0x0006101A)],
-              stops: [.32, .62],
+              colors: [gmBg, Color(0xB306101A), Color(0x0006101A)],
+              stops: [.32, .5, .74],
             ),
           ),
         ),

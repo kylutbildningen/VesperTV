@@ -132,4 +132,69 @@ void main() {
     expect(unpackEpgExtra(withImage.single.description).$2!.image,
         'https://img/i.jpg');
   });
+
+  test('Live: tas bort ur titeln, men inte ur riktiga titlar', () {
+    expect(gmSplitLive('Live: Ishockey'), ('Ishockey', true));
+    expect(gmSplitLive('LIVE - Fotboll'), ('Fotboll', true));
+    expect(gmSplitLive('Direkt: Nyheter'), ('Nyheter', true));
+    expect(gmSplitLive('En directo: LaLiga'), ('LaLiga', true));
+    for (final t in [
+      'Live at the Apollo',
+      'Live Aid - Da rocken reddede verden',
+      'Direkt från Berns',
+      'Directo al grano',
+      'Live-Action',
+      'Live:'
+    ]) {
+      expect(gmSplitLive(t), (t, false));
+    }
+  });
+
+  test('platshållare', () {
+    for (final t in [
+      'Sändningsuppehåll',
+      'Ingen sändning',
+      'Programuppehåll'
+    ]) {
+      expect(gmIsOffAir(t), isTrue);
+    }
+    expect(gmIsOffAir('Uppehåll i Paris'), isFalse);
+    expect(gmIsOffAir('Hemmagympa'), isFalse);
+  });
+
+  test('typ och genre', () {
+    (String?, String?) of(List<String> c) {
+      final x = EpgExtra(categories: c);
+      return (x.kind, x.genre);
+    }
+
+    expect(of(['Series', 'Animated', 'Children', 'Comedy']),
+        ('Serie', 'Animerat'));
+    expect(of(['Sports', 'Soccer']), ('Sport', 'Fotboll'));
+    expect(of(['Movie', 'Holiday', 'Romance']), ('Film', 'Romantik'));
+    expect(of(['Movie']), ('Film', null));
+    expect(of(['Series']), ('Serie', null));
+    expect(of(['Kids']), (null, 'Barn'));
+    expect(of(['News']), (null, 'Nyheter'));
+    expect(of([]), (null, null));
+  });
+
+  test('heron: bilden utan text först, affischer aldrig', () {
+    const a = 'http://dtil.tmsimg.com/assets/p17416_v_h8_ba.jpg?w=960&h=540';
+    expect(gmHeroImages(a),
+        ['http://dtil.tmsimg.com/assets/p17416_i_h9_aa.jpg?w=1440&h=1080', a]);
+    const i = 'http://dtil.tmsimg.com/assets/p186860_i_h8_ab.jpg?w=960&h=540';
+    expect(gmHeroImages(i), [i]);
+    const g = 'http://dtil.tmsimg.com/assets/GNLZZGG003VMG8Z.jpg?w=960&h=540';
+    expect(gmHeroImages(g), [g]);
+    expect(gmHeroImages('https://estatico.emisiondof6.com/x.jpg'), isEmpty);
+    expect(gmHeroImages(null), isEmpty);
+  });
+
+  test('årtalet följer med ur XMLTV', () async {
+    final rows = await parse('<title>Boyz</title><date>19910712</date>');
+    final (desc, extra) = unpackEpgExtra(rows.single.description);
+    expect(desc, isNull);
+    expect(extra!.year, 1991);
+  });
 }

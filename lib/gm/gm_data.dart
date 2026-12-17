@@ -12,6 +12,7 @@ import '../models/channel.dart';
 import '../models/epg_program.dart';
 import '../services/epg_service.dart';
 import '../services/playlist_manager.dart';
+import 'gm_epg_extra.dart';
 import 'gm_region.dart';
 
 /// Avdelningarna i menyraden som väljer kanaler.
@@ -72,13 +73,15 @@ String? gmCatchupLabel(Channel c) {
   return d == 1 ? 'Catch-up 1 dag' : 'Catch-up $d dagar';
 }
 
-/// Märken för ett program: kategori, säsong, avsnitt.
+/// Märken för ett program: typ, genre, år, säsong, avsnitt.
 List<String> gmProgramTags(EpgProgram? p) {
   final x = p?.extra;
   if (x == null) return const [];
   final (season, episode) = x.seasonEpisode;
   return [
-    if (x.gmCategory != null) x.gmCategory!,
+    if (x.kind != null) x.kind!,
+    if (x.genre != null) x.genre!,
+    if (x.year != null) '${x.year}',
     if (season != null) 'Säsong $season',
     if (episode != null) 'Avsnitt $episode',
   ];
@@ -160,7 +163,7 @@ class GmPopular {
   /// med kanaler ur [fill] (listans ordning) tills raden är full.
   List<Channel> top(EpgService epg, List<Channel> channels,
       {required List<Channel> fill, int limit = 10}) {
-    bool onAir(Channel c) => epg.getCurrentProgram(c.epgId) != null;
+    bool onAir(Channel c) => gmOnAir(epg, c);
     final seen = channels.where((c) => scoreOf(c.id) > 0 && onAir(c)).toList()
       ..sort((a, b) => scoreOf(b.id).compareTo(scoreOf(a.id)));
     final out = seen.take(limit).toList();
@@ -171,6 +174,13 @@ class GmPopular {
     }
     return out;
   }
+}
+
+/// Kanalen sänder ett program nu, inte en platshållare som
+/// "Sändningsuppehåll".
+bool gmOnAir(EpgService epg, Channel c) {
+  final p = epg.getCurrentProgram(c.epgId);
+  return p != null && !gmIsOffAir(p.title);
 }
 
 /// Ett kort i raden under kanalerna: ett program på en kanal, pågående
@@ -205,7 +215,7 @@ List<GmNowItem> gmSpotlight(
       .scoreOf(b.id)
       .compareTo(GmPopular.instance.scoreOf(a.id));
   List<GmNowItem> nowOf(Iterable<Channel> cs) => [
-        for (final c in cs.take(limit))
+        for (final c in cs.where((c) => gmOnAir(epg, c)).take(limit))
           GmNowItem(c, epg.getCurrentProgram(c.epgId))
       ];
   switch (section) {
