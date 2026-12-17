@@ -37,6 +37,8 @@ class _GmClient extends http.BaseClient {
     if (token != null && request.url.path.startsWith('/app/')) {
       request.headers['Authorization'] = 'Bearer $token';
     }
+    // Hubbens felmeddelanden på profilens språk.
+    request.headers['Accept-Language'] = gmLanguage;
     return _inner.send(request);
   }
 }

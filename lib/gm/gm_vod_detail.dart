@@ -652,8 +652,10 @@ class _GmVodDetailState extends State<GmVodDetail> {
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
-                  gt('detail.because',
-                      {'title': _d?['title'] ?? widget.card.title}),
+                  gt('detail.because', {
+                    'title':
+                        _d == null ? widget.card.title : GmVodCard(_d!).title
+                  }),
                   maxLines: 1,
                   style: gmStyle(28, weight: FontWeight.w600, color: gmMuted)),
               const SizedBox(height: 12),

@@ -36,16 +36,24 @@ class GmVodCard {
 
   int get id => (j['id'] as num).toInt();
   bool get isSeries => j['kind'] == 'series';
-  String get title => j['title'] as String? ?? '';
+  String get title => gmPick(j['titles'], j['title'] as String? ?? '');
   int? get year => (j['year'] as num?)?.toInt();
   String get poster => GmVod.abs(j['poster'] as String? ?? '');
   String get backdrop => GmVod.abs(j['backdrop'] as String? ?? '');
   double get rating => (j['rating'] as num?)?.toDouble() ?? 0;
   int? get runtime => (j['runtime'] as num?)?.toInt();
-  List<String> get genres =>
-      [for (final g in (j['genres'] as List? ?? const [])) '$g'];
+
+  /// På profilens språk. En äldre hubb skickar bara de svenska namnen.
+  List<String> get genres {
+    final names = (j['genre_names'] as Map?)?[gmLanguage] as List?;
+    return [
+      for (final g in names ?? j['genres'] as List? ?? const [])
+        names == null ? gtData('$g') : '$g'
+    ];
+  }
+
   String get quality => j['quality'] as String? ?? '';
-  String get plot => j['plot'] as String? ?? '';
+  String get plot => gmPick(j['overview'], j['plot'] as String? ?? '');
   Map<String, dynamic>? get resume => j['resume'] as Map<String, dynamic>?;
 
   /// Finns titeln i profilens Min lista?
@@ -63,7 +71,7 @@ class GmVodCard {
         if (year != null) '$year',
         if ((runtime ?? 0) > 0) gmVodDuration(runtime! * 60),
         if (rating > 0) '★ ${gmDecimal(rating, 1)}',
-        if (genres.isNotEmpty) genres.take(3).map(gtData).join(', '),
+        if (genres.isNotEmpty) genres.take(3).join(', '),
       ].join(' · ');
 }
 
@@ -77,7 +85,11 @@ class GmVodService {
   int get count => (j['count'] as num?)?.toInt() ?? 0;
 
   /// Tjänstens populäraste titel: bakgrundsbild och namn till hero.
-  String get heroTitle => (j['hero'] as Map?)?['title'] as String? ?? '';
+  String get heroTitle {
+    final hero = j['hero'] as Map?;
+    return gmPick(hero?['titles'], hero?['title'] as String? ?? '');
+  }
+
   String get heroBackdrop =>
       GmVod.abs((j['hero'] as Map?)?['backdrop'] as String? ?? '');
 }
@@ -562,7 +574,7 @@ GmVodPlay gmMoviePlay(
     series: false,
     id: '${v['id']}',
     ext: '${v['ext']}',
-    title: d?['title'] as String? ?? card.title,
+    title: d == null ? card.title : GmVodCard(d).title,
     subtitle: gmVersionName(v),
     poster: card.poster,
     start: Duration(milliseconds: (pos * 1000).round()),
@@ -596,7 +608,7 @@ GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
       series: true,
       id: '${v['id']}',
       ext: '${v['ext']}',
-      title: d?['title'] as String? ?? card.title,
+      title: d == null ? card.title : GmVodCard(d).title,
       subtitle: '${gt('tag.epShort', {
             's': e['season'],
             'e': e['episode']
