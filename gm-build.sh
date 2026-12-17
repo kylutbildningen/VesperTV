@@ -67,7 +67,7 @@ if [ -n "$TV_ADDR" ]; then
   "$ADB" connect "$TV_ADDR"
   # Installera bara när boxen är ledig. Upptagen är den när
   #  1. en app spelar enligt media_session (state 3),
-  #  2. någon har ljudfokus,
+  #  2. någon har ljudfokus (utom när hemskärmen ligger överst),
   #  3. ett ljudspår är igång (Vesper GM anmäler varken session eller fokus), eller
   #  4. spelarskärmen i Vesper GM eller Moonfin GM ligger framme, även pausad. Apparna har bara en
   #     aktivitet, så den känns igen på annat: Vesper håller skärmen tänd (KEEP_SCREEN_ON) bara i
@@ -75,7 +75,7 @@ if [ -n "$TV_ADDR" ]; then
   # Svarar inte boxen räknas den som upptagen. Annars: vänta och försök igen var tionde minut
   # (GM_WAIT_MIN ändrar det). Samma kontroll finns i Vesper GM:s och Moonfin GM:s gm-build.sh.
   box_free() {
-    local sessions audio windows focus surfaces
+    local sessions audio windows focus surfaces tasks
     sessions=$("$ADB" -s "$TV_ADDR" shell dumpsys media_session 2>/dev/null) || return 1
     audio=$("$ADB" -s "$TV_ADDR" shell dumpsys audio 2>/dev/null) || return 1
     windows=$("$ADB" -s "$TV_ADDR" shell dumpsys window 2>/dev/null) || return 1
@@ -86,7 +86,13 @@ if [ -n "$TV_ADDR" ]; then
     grep -qE 'AudioTrack.*state:started' <<<"$audio" && return 1
     # Posterna i ljudfokusstacken ligger mellan de här två raderna
     audio="${audio#*Audio Focus stack entries}"
-    [[ "${audio%%No external focus policy*}" != *"pack:"* ]] || return 1
+    if [[ "${audio%%No external focus policy*}" == *"pack:"* ]]; then
+      # En stängd app (Sappa) kan behålla fokus i bakgrunden. Det räknas inte när hemskärmen ligger
+      # överst, bortsett från skärmsläckaren. Ligger en app överst kan någon ha pausat: upptagen.
+      tasks=$("$ADB" -s "$TV_ADDR" shell dumpsys activity activities 2>/dev/null) || return 1
+      tasks=$(grep -E '^  \* Task\{' <<<"$tasks" | grep -v ' type=dream ' || true)
+      [[ "${tasks%%$'\n'*}" == *" type=home "* ]] || return 1
+    fi
     focus=$(grep 'mCurrentFocus=' <<<"$windows" || true)
     case "$focus" in
       *com.nox.nox_iptv.gm/*)
