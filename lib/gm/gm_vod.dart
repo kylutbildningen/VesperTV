@@ -542,7 +542,7 @@ class GmVod {
 /// "4K · Netflix"
 String gmVersionName(Map<String, dynamic> v) {
   final q = v['quality'] as String? ?? '';
-  return '${q == '4K DV' ? '4K Dolby Vision' : q} · ${v['service_name'] ?? ''}';
+  return '${q == '4K DV' ? '4K Dolby Vision' : q} · ${gtData('${v['service_name'] ?? ''}')}';
 }
 
 /// Har filmen ett läge att fortsätta från?
@@ -567,7 +567,7 @@ GmVodPlay gmMoviePlay(
     poster: card.poster,
     start: Duration(milliseconds: (pos * 1000).round()),
     duration: Duration(seconds: ((d?['duration'] as num?) ?? 0).round()),
-    service: '${v['service_name'] ?? ''}',
+    service: gtData('${v['service_name'] ?? ''}'),
     version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
   );
 }
@@ -606,7 +606,7 @@ GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
       season: (e['season'] as num?)?.toInt(),
       episode: (e['episode'] as num?)?.toInt(),
       duration: Duration(seconds: ((e['duration'] as num?) ?? 0).round()),
-      service: '${v['service_name'] ?? ''}',
+      service: gtData('${v['service_name'] ?? ''}'),
       version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
       next: next,
     );

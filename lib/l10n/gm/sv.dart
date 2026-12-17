@@ -421,4 +421,8 @@ const Map<String, String> kGmDataSv = {
   'Family': 'Familj',
   'Action & Adventure': 'Action och äventyr',
   'War & Politics': 'Krig och politik',
+  // Hubbens samlingar (samma namn som dess titles)
+  'Topplistor': 'Topplistor',
+  'Svenskt & nordiskt': 'Svenskt & nordiskt',
+  'Spanien': 'Spanien',
 };

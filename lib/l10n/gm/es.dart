@@ -265,7 +265,7 @@ const Map<String, String> kGmEs = {
   'info.bufferFull': 'el búfer está lleno',
   'info.soundOut': 'Salida de audio',
   'info.buffer': 'Búfer',
-  'info.dropped': 'Fotogramas perdidos',
+  'info.dropped': 'Cuadros perdidos',
   'info.of': '{n} de {total}',
   'info.stalls': 'Interrupciones',
   'info.stallsValue': '{n}, {s} s',
@@ -425,4 +425,8 @@ const Map<String, String> kGmDataEs = {
   'Family': 'Familiar',
   'Action & Adventure': 'Acción y aventura',
   'War & Politics': 'Guerra y política',
+  // Hubbens samlingar (samma namn som dess titles)
+  'Topplistor': 'Los más vistos',
+  'Svenskt & nordiskt': 'Suecia y países nórdicos',
+  'Spanien': 'España',
 };

@@ -440,7 +440,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
                         : [
                             gt('common.series'),
                             if ('${d['service_name'] ?? ''}'.isNotEmpty)
-                              '${d['service_name']}',
+                              gtData('${d['service_name']}'),
                             if (_seasons.isNotEmpty)
                               gtn('detail.seasons', _seasons.length),
                           ].join(' · '))),
