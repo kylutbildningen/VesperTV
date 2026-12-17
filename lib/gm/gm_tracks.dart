@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/gm/gm_l10n.dart';
+import '../services/subtitle_tracks.dart';
 import '../widgets/data_pool_card.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
@@ -208,6 +209,47 @@ int gmPickSub(List<GmTrackInfo> subs, GmLang want, String audio,
   }
   return subs.indexWhere((s) => s.isDefault);
 }
+
+/// Språken att be hubben om, i profilens ordning: de som går före det bästa
+/// spåret i filen. Tomt när texten är av eller finns i filen. En tvingad text
+/// (bara skyltar) räcker bara när ljudet är på profilens språk.
+List<String> gmMissingSubs(List<GmTrackInfo> subs, GmLang want, String audio,
+    {String? remembered}) {
+  final own = gmLangCode(audio) == want.ui;
+  if (remembered == 'off') return const [];
+  final order = [
+    if (remembered != null) remembered,
+    if (want.sub != 'off' && !(want.sub == 'auto' && own)) ...[
+      want.sub == 'auto' ? want.ui : want.sub,
+      want.sub2,
+    ],
+  ];
+  final out = <String>{};
+  for (final l in order) {
+    if (subs.any((s) => gmLangCode(s.lang) == l && (own || !s.forced))) break;
+    if (gmLanguages.contains(l)) out.add(l);
+  }
+  return out.toList();
+}
+
+/// En text som hubben hämtat ligger sist bland filens spår, med en egen grupp
+/// som spelaren aldrig använder.
+const _fetchedGroup = -100;
+
+SubtitleTrack gmFetchedSub(String lang) =>
+    SubtitleTrack(group: _fetchedGroup, track: 0, language: lang);
+
+bool gmIsFetched(SubtitleTrack t) => t.group == _fetchedGroup;
+
+/// Spårets namn i menyn och märkena: "Svenska", "Svenska (hämtad)".
+String gmSubName(SubtitleTrack t, {bool long = false}) => [
+      gmIsFetched(t)
+          ? gt('player.fetched', {'lang': gmLangName(t.language)})
+          : gmLangName(t.language),
+      if (t.forced) gt('player.forced'),
+      if (long && (t.label ?? '').isNotEmpty && t.label!.length < 40) t.label!,
+      if (long && t.image) gt('player.image'),
+    ].join(' · ');
 
 // ---------- Förvald version ----------
 

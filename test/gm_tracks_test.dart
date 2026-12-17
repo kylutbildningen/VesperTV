@@ -5,6 +5,7 @@ import 'package:nox_iptv/gm/gm_ai.dart';
 import 'package:nox_iptv/gm/gm_tracks.dart';
 import 'package:nox_iptv/gm/gm_vod.dart';
 import 'package:nox_iptv/l10n/l10n.dart';
+import 'package:video_player_hdr/video_player_hdr.dart';
 
 GmTrackInfo sub(String l, {bool forced = false, bool def = false}) =>
     (lang: l, forced: forced, isDefault: def);
@@ -41,6 +42,56 @@ void main() {
     expect(gmPickSub(s, const GmLang(sub: 'sv'), 'eng'), 2);
     expect(gmPickSub(s, auto, 'eng', remembered: 'off'), -1);
     expect(gmPickSub(s, const GmLang(), 'swe', remembered: 'en'), 0);
+  });
+
+  test('undertext att hämta: språken som filen saknar, i profilens ordning',
+      () {
+    const sv = GmLang(sub: 'sv');
+    expect(gmMissingSubs([], sv, 'eng'), ['sv', 'en']);
+    expect(gmMissingSubs([sub('eng')], sv, 'eng'), ['sv']);
+    expect(gmMissingSubs([sub('swe'), sub('eng')], sv, 'eng'), isEmpty);
+    expect(gmMissingSubs([], const GmLang(sub: 'sv', sub2: ''), 'eng'), ['sv']);
+    expect(gmMissingSubs([], const GmLang(sub: 'sv', sub2: 'sv'), ''), ['sv']);
+    expect(gmMissingSubs([sub('swe', forced: true)], sv, 'eng'), ['sv', 'en'],
+        reason: 'bara skyltar är ingen text');
+  });
+
+  test('undertext att hämta: aldrig när texten är av eller ljudet räcker', () {
+    expect(gmMissingSubs([], const GmLang(), 'eng'), isEmpty);
+    expect(gmMissingSubs([], auto, 'swe'), isEmpty);
+    expect(gmMissingSubs([], auto, 'eng'), ['sv', 'en']);
+    expect(gmMissingSubs([], auto, 'eng', remembered: 'off'), isEmpty);
+  });
+
+  test('undertext att hämta: språket man valt för hand i serien först', () {
+    expect(gmMissingSubs([], const GmLang(), 'eng', remembered: 'es'), ['es']);
+    expect(
+        gmMissingSubs([sub('spa')], const GmLang(sub: 'sv'), 'eng',
+            remembered: 'es'),
+        isEmpty);
+    expect(gmMissingSubs([], const GmLang(sub: 'sv'), 'eng', remembered: 'en'),
+        ['en', 'sv']);
+    expect(gmMissingSubs([], const GmLang(), 'eng', remembered: 'de'), isEmpty,
+        reason: 'hubben har sv, en och es');
+  });
+
+  test('hämtad text: namnet på tre språk och rutorna ur WebVTT', () {
+    for (final (code, name) in [
+      ('sv', 'Svenska (hämtad)'),
+      ('en', 'Swedish (downloaded)'),
+      ('es', 'Sueco (descargado)'),
+    ]) {
+      L10n.code = code;
+      expect(gmSubName(gmFetchedSub('sv')), name);
+    }
+    final c = WebVTTCaptionFile('WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n'
+            '<i>Hej på dig</i>\n\n00:01:00.000 --> 00:01:02.000\nRad ett\nRad två & tre\n')
+        .captions
+        .toList();
+    expect(c.length, 2);
+    expect(c[0].text, contains('Hej på dig'));
+    expect(c[1].text, 'Rad ett\nRad två & tre');
+    expect(c[1].start, const Duration(minutes: 1));
   });
 
   test('språkraderna går runt', () {

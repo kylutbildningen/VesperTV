@@ -265,6 +265,7 @@ const Map<String, String> kGmEs = {
   'player.subtitles': 'Subtítulos',
   'player.forced': 'forzados',
   'player.image': 'imagen',
+  'player.fetched': '{lang} (descargado)',
   'player.nextIn': 'Siguiente episodio en {n} s',
   'player.playNow': '▶  Ver ahora',
   // Info-panelen

@@ -397,6 +397,30 @@ class GmVod {
     }
   }
 
+  /// Undertexten som filen saknar, hämtad av hubben: det första av [langs] som
+  /// finns, som WebVTT. null när ingen finns eller hubben inte svarar.
+  static Future<({String lang, String text})?> fetchSub(
+      GmVodPlay s, List<String> langs) async {
+    try {
+      final res = await gmHttp
+          .get(await _uri('/vod/subs', {
+            'title': '${s.titleId}',
+            'langs': langs.join(','),
+            if (!s.series) 'id': s.id,
+            if (s.season != null) 'season': '${s.season}',
+            if (s.episode != null) 'episode': '${s.episode}',
+          }))
+          .timeout(const Duration(seconds: 90));
+      if (res.statusCode != 200) return null;
+      final m = jsonDecode(utf8.decode(res.bodyBytes)) as Map;
+      final lang = m['lang'], text = m['text'];
+      return lang is String && text is String ? (lang: lang, text: text) : null;
+    } catch (e) {
+      debugPrint('GM VOD: ingen hämtad undertext (${e.runtimeType})');
+      return null;
+    }
+  }
+
   /// Kvalitet och källa för kanalen som spelas (hubbens fördelare), eller
   /// tomt när strömmen inte går genom hubben med enhetens inloggning.
   static Future<Map<String, dynamic>> liveInfo() async {

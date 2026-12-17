@@ -263,6 +263,7 @@ const Map<String, String> kGmSv = {
   'player.subtitles': 'Undertext',
   'player.forced': 'tvingad',
   'player.image': 'bild',
+  'player.fetched': '{lang} (hämtad)',
   'player.nextIn': 'Nästa avsnitt om {n} s',
   'player.playNow': '▶  Spela nu',
   // Info-panelen

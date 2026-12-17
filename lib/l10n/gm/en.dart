@@ -264,6 +264,7 @@ const Map<String, String> kGmEn = {
   'player.subtitles': 'Subtitles',
   'player.forced': 'forced',
   'player.image': 'image',
+  'player.fetched': '{lang} (downloaded)',
   'player.nextIn': 'Next episode in {n} s',
   'player.playNow': '▶  Play now',
   // Info-panelen

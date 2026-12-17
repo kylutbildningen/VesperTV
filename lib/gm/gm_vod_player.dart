@@ -70,6 +70,12 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   (int, int)? _subPick;
   var _subPicked = false;
 
+  /// Vald i menyn: då byter en text som kommer senare inte ut valet.
+  var _subByHand = false;
+
+  /// Texten hubben hämtat för det som spelas (filen saknade språket).
+  ({String lang, String text})? _fetched;
+
   bool _subOn(SubtitleTrack t) =>
       _subPicked ? (t.group, t.track) == _subPick : t.selected;
   var _menuIndex = 0;
@@ -133,6 +139,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     _c?.removeListener(_onValue);
     _c = c;
     _subPicked = false;
+    _subByHand = false;
+    _fetched = null;
     c?.addListener(_onValue);
     _onValue();
   }
@@ -282,7 +290,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         _audio = audio;
         _subs = [
           for (final t in subs)
-            if (!t.closedCaptions) t
+            if (!t.closedCaptions) t,
+          if (_fetched case final f?) gmFetchedSub(f.lang),
         ];
       });
     } catch (_) {}
@@ -322,18 +331,50 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       lang = gmLangCode(_audio[i].language);
     }
     if (!mounted || !identical(c, _c) || _subPicked) return;
-    final k = gmPickSub([
+    final subs = [
       for (final t in _subs)
         (lang: t.language ?? '', forced: t.forced, isDefault: t.isDefault)
-    ], want, lang, remembered: own?['sub']);
+    ];
+    final k = gmPickSub(subs, want, lang, remembered: own?['sub']);
     if (k >= 0) await _selectSub(c, _subs[k]);
     debugPrint('GM VOD: ljud ${lang.isEmpty ? 'okänt' : lang}, undertext '
         '${k < 0 ? 'av' : gmLangCode(_subs[k].language)}');
+    // Utan ljudspår är filen inte läst, och då vet vi inte vad som saknas.
+    if (_audio.isEmpty) return;
+    final missing = gmMissingSubs(subs, want, lang, remembered: own?['sub']);
+    if (missing.isNotEmpty) unawaited(_fetchSub(c, s, missing));
+  }
+
+  /// Ber hubben om texten som filen saknar och visar den när den kommer.
+  /// Finns ingen händer ingenting.
+  Future<void> _fetchSub(
+      VideoPlayerHdrController c, GmVodPlay s, List<String> langs) async {
+    final got = await GmVod.fetchSub(s, langs);
+    debugPrint('GM VOD: hämtad undertext ${got?.lang ?? 'finns inte'}');
+    if (got == null || !mounted || !identical(c, _c)) return;
+    final track = gmFetchedSub(got.lang);
+    setState(() {
+      _fetched = got;
+      _subs = [..._subs, track];
+    });
+    if (_subByHand) return;
+    try {
+      await _selectSub(c, track);
+      if (mounted) setState(() {});
+    } catch (e) {
+      debugPrint('GM VOD: den hämtade texten visas inte (${e.runtimeType})');
+    }
   }
 
   Future<void> _selectSub(
       VideoPlayerHdrController c, SubtitleTrack? pick) async {
-    await SubtitleTracks.select(SubtitleTracks.playerIdOf(c), pick);
+    final fetched = _fetched;
+    if (pick != null && gmIsFetched(pick) && fetched != null) {
+      await SubtitleTracks.useExternal(c, fetched.text);
+    } else {
+      await SubtitleTracks.clearExternal(c);
+      await SubtitleTracks.select(SubtitleTracks.playerIdOf(c), pick);
+    }
     _subPick = pick == null ? null : (pick.group, pick.track);
     _subPicked = true;
   }
@@ -495,6 +536,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         }
       } else {
         final pick = i == 0 ? null : _subs[i - 1];
+        _subByHand = true;
         await _selectSub(c, pick);
         final lang = pick == null ? 'off' : gmLangCode(pick.language);
         if (s != null && s.series && lang.isNotEmpty) {
@@ -718,7 +760,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           _button2(
               1,
               gt('player.subsIs', {
-                'lang': sub == null ? gt('player.subsOff') : _subName(sub)
+                'lang': sub == null ? gt('player.subsOff') : gmSubName(sub)
               })),
           _button2(2, gt('play.startOver')),
           _button2(3, gt('player.info')),
@@ -740,7 +782,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           : gmPlayingBadges(_stats, _caps,
               audioLang: audio?.language,
               audioCodec: audio?.codec,
-              sub: sub == null ? gt('player.subsOff') : _subName(sub),
+              sub: sub == null ? gt('player.subsOff') : gmSubName(sub),
               service: _session?.service ?? '');
 
   Widget _info() {
@@ -776,7 +818,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         ? [for (final t in _audio) (_audioName(t, long: true), t.isSelected)]
         : [
             (gt('player.off'), !_subs.any(_subOn)),
-            for (final t in _subs) (_subName(t, long: true), _subOn(t))
+            for (final t in _subs) (gmSubName(t, long: true), _subOn(t))
           ];
     final first = (_menuIndex - 7).clamp(0, 999);
     return Container(
@@ -852,14 +894,6 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       if (long && label.isNotEmpty && label.length < 40) label,
     ].join(' · ');
   }
-
-  String _subName(SubtitleTrack t, {bool long = false}) => [
-        gmLangName(t.language),
-        if (t.forced) gt('player.forced'),
-        if (long && (t.label ?? '').isNotEmpty && t.label!.length < 40)
-          t.label!,
-        if (long && t.image) gt('player.image'),
-      ].join(' · ');
 }
 
 class _Shade extends StatelessWidget {
