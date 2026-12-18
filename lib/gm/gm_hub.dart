@@ -190,6 +190,36 @@ class GmHub {
     return [_local, _remote].any((o) => o.isNotEmpty && Uri.parse(o).host == h);
   }
 
+  static final _logoPath =
+      RegExp(r'^(?:/app)?/(?:logos|live/logo/[^/]+)/([^/]+)$');
+
+  /// Filnamnet när [url] är en av hubbens logotyper, hur adressen än är
+  /// skriven: hemnätets öppna (/logos/<fil>), kontots publika
+  /// (/live/logo/<nyckel>/<fil>) eller appens egen (/app/logos/<fil>).
+  /// [hub] avgör om adressen pekar på hubben (standard: [isHub]).
+  static String? logoFile(String? url, {bool Function(String?)? hub}) {
+    if (url == null || url.isEmpty) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null || !(hub ?? isHub)(url)) return null;
+    return _logoPath.firstMatch(uri.path)?.group(1);
+  }
+
+  /// Hubbens logotyp via appens väg på den adress som svarar just nu
+  /// (hemma eller utifrån), med enhetens token som Authorization. Listan kan
+  /// vara hämtad hemma och visas ute: adressen i den går inte att lita på.
+  /// Null för andra bilder och när appen inte är inloggad.
+  static ({String url, Map<String, String> headers, String cacheKey})? logo(
+      String? url) {
+    final file = logoFile(url);
+    final headers = GmAuth.headers;
+    if (file == null || headers.isEmpty) return null;
+    return (
+      url: '$_origin/app/logos/$file',
+      headers: headers,
+      cacheKey: 'gm-logo:$file'
+    );
+  }
+
   /// Senaste kanaltester (token -> status).
   Map<String, GmHealth> health = const {};
   GmSports? _sports;
