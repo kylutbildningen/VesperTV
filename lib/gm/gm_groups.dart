@@ -81,7 +81,6 @@ class GmChannels {
       _group = prefs.getString(_key('group'));
       final saved = prefs.getString(_key('channels'));
       if (saved != null) _read(jsonDecode(saved) as Map<String, dynamic>);
-      _showRegion();
       changed.value++;
     }
     if (!fetch || id == null || !GmHub.enabled) return;
@@ -190,8 +189,18 @@ class GmChannels {
         favorites => gt('group.favorites'),
         recent => gt('group.recent'),
         everything => gt('group.all'),
-        _ => gtData(id.substring(id.indexOf(':') + 1)),
+        _ => _named(id),
       };
+
+  /// Gruppens namn. Med Alla har de andra listornas grupper landet framför
+  /// ("ES · Deportes"), som i hubbens lista.
+  static String _named(String id) {
+    final at = id.indexOf(':');
+    final land = id.substring(0, at), name = gtData(id.substring(at + 1));
+    return GmRegion.mixed && land != GmRegion.account.first
+        ? '$land · $name'
+        : name;
+  }
 
   /// Gruppraden för landet som visas: grupper som har kanaler i [all].
   static List<GmGroup> row(List<Channel> all, {String? region}) {
@@ -199,7 +208,9 @@ class GmChannels {
     final land = region ?? GmRegion.current;
     final has = {
       for (final c in all)
-        if (c.group.trim().isNotEmpty && GmRegion.of(c) == land) groupOf(c)
+        if (c.group.trim().isNotEmpty &&
+            (land == GmRegion.both || GmRegion.of(c) == land))
+          groupOf(c)
     };
     final known = {for (final g in _groups) g.id};
     return [
@@ -229,14 +240,7 @@ class GmChannels {
           ? _prefs?.remove(_key('group'))
           : _prefs?.setString(_key('group'), id));
     }
-    _showRegion();
     changed.value++;
-  }
-
-  /// Med "Båda" följer landets flik den valda gruppen.
-  static void _showRegion() {
-    final land = _group?.split(':').first;
-    if (GmRegion.tabs.contains(land)) GmRegion.pickTab(land!);
   }
 
   /// Nästa eller förra gruppen i [row]. null = redan ytterst.

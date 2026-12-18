@@ -164,7 +164,8 @@ void main() {
     L10n.code = 'sv';
     expect(gtData('Kids'), 'Barn');
     L10n.code = 'fr';
-    expect(gt('nav.sok'), 'Search', reason: 'annat språk: engelska');
+    expect(gt('nav.sok'), 'Sök',
+        reason: 'annat språk i Vesper: kontots språk, aldrig engelska');
   });
 
   test('radtiteln på profilens språk, annars den som finns', () {
@@ -233,5 +234,50 @@ void main() {
     expect(spoken, ['es', 'sv', 'en']);
     await GmProfiles.setAccountLanguage(null);
     expect(GmProfiles.accountLanguage, 'sv', reason: 'fältet saknas');
+    gmProfileLanguage = null;
+  });
+
+  group('profilens språk styr GM-skärmarna', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+    tearDown(() {
+      GmProfiles.active = null;
+      gmProfileLanguage = null;
+      gmFallbackLanguage = 'sv';
+    });
+    GmProfile p(int id, String ui) =>
+        GmProfile(id, 'P$id', Colors.red, false, lang: GmLang.forLanguage(ui));
+
+    test('Vespers egna språkval och systemspråket ändrar ingenting', () async {
+      await GmProfiles.select(p(1, 'es'));
+      expect(gmLanguage, 'es');
+      for (final code in ['en', 'fr', 'sv', 'de']) {
+        L10n.code = code; // bytt i Vespers inställningar, eller boxens språk
+        expect(gmLanguage, 'es');
+        expect(gt('region.list'), 'Lista');
+        expect(gt('region.ALLA'), 'Todas');
+      }
+    });
+
+    test('engelska väljs aldrig av sig självt', () async {
+      L10n.code = 'fr'; // inget av GM-språken
+      gmFallbackLanguage = 'es'; // kontots språk
+      expect(gmLanguage, 'es', reason: 'ingen profil vald än');
+      gmFallbackLanguage = 'sv';
+      expect(gmLanguage, 'sv');
+      await GmProfiles.select(p(1, 'en'));
+      expect(gmLanguage, 'en', reason: 'profilen har själv valt engelska');
+    });
+
+    test('senast kända språk gäller vid start tills hubben har svarat',
+        () async {
+      await GmProfiles.select(p(1, 'es'));
+      await pumpEventQueue();
+      // Omstart: ingen profil är läst än och appen startar på engelska.
+      GmProfiles.active = null;
+      gmProfileLanguage = null;
+      L10n.code = 'en';
+      await GmProfiles.restore();
+      expect(gmLanguage, 'es');
+    });
   });
 }

@@ -33,7 +33,8 @@ const Map<String, String> kGmEs = {
   // Länder
   'region.SE': 'Suecia',
   'region.ES': 'España',
-  'region.ALLA': 'Ambos',
+  'region.ALLA': 'Todas',
+  'region.list': 'Lista',
   // Tid
   'time.underMinute': '<1 min',
   'time.min': '{m} min',
@@ -154,7 +155,7 @@ const Map<String, String> kGmEs = {
   'profile.colour': 'Color',
   'profile.kidsYes': '✓  Infantil: solo para niños',
   'profile.kidsNo': 'Perfil infantil: no',
-  'profile.region': 'Región: {region}',
+  'profile.region': 'Lista predeterminada: {region}',
   'profile.needName': 'Escribe antes un nombre.',
   'profile.saveFailed': 'No se ha podido guardar el perfil.',
   'profile.saving': 'Guardando…',

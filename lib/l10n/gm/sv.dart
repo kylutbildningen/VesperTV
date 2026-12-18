@@ -33,7 +33,8 @@ const Map<String, String> kGmSv = {
   // Länder
   'region.SE': 'Sverige',
   'region.ES': 'Spanien',
-  'region.ALLA': 'Båda',
+  'region.ALLA': 'Alla',
+  'region.list': 'Lista',
   // Tid
   'time.underMinute': '<1 min',
   'time.min': '{m} min',
@@ -152,7 +153,7 @@ const Map<String, String> kGmSv = {
   'profile.colour': 'Färg',
   'profile.kidsYes': '✓  Barnprofil: bara barninnehåll',
   'profile.kidsNo': 'Barnprofil: nej',
-  'profile.region': 'Region: {region}',
+  'profile.region': 'Standardlista: {region}',
   'profile.needName': 'Skriv ett namn först.',
   'profile.saveFailed': 'Profilen gick inte att spara.',
   'profile.saving': 'Sparar…',

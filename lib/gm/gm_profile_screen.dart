@@ -151,7 +151,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
               false,
               GmLang.forLanguage(GmProfiles.accountLanguage),
               GmRegion.account.first)
-          : _Edit(p.id, p.name, p.color, p.kids, p.lang, p.region);
+          : _Edit(p.id, p.name, p.color, p.kids, p.lang, p.standard);
       _row = 0;
       _col = 0;
       _notice = null;
@@ -178,7 +178,7 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
   /// Grupperna hör till regionen som är sparad.
   Future<void> _openGroups(_Edit e) async {
     final p = _all.where((p) => p.id == e.id).firstOrNull;
-    if (p == null || p.region != e.region || p.kids != e.kids) {
+    if (p == null || p.standard != e.region || p.kids != e.kids) {
       setState(() => _notice = gt('profile.saveFirst'));
       return;
     }

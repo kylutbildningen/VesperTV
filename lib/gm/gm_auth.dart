@@ -104,6 +104,7 @@ class GmAuth {
   static Future<void> init() async {
     if (state.value != GmAuthState.unknown) return;
     await GmRegion.load();
+    await GmProfiles.restore();
     try {
       _token = await _storage.read(key: _key);
     } catch (e) {

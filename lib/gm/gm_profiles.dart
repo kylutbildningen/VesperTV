@@ -21,7 +21,8 @@ import 'gm_tracks.dart';
 
 class GmProfile {
   const GmProfile(this.id, this.name, this.color, this.kids,
-      {this.lang = const GmLang(), this.region = 'SE'});
+      {this.lang = const GmLang(), this.region = 'SE', String? standard})
+      : standard = standard ?? region;
   final int id;
   final String name;
   final Color color;
@@ -30,8 +31,13 @@ class GmProfile {
   /// Menyernas språk och standard för ljud och undertext (film och serier).
   final GmLang lang;
 
-  /// SE, ES eller ALLA (GmRegion).
+  /// Listan som visas nu: SE, ES eller ALLA (GmRegion). Hubben minns den
+  /// senast valda per profil, så den följer med mellan enheter.
   final String region;
+
+  /// Profilens standardlista, vald i profilens inställningar: gäller tills
+  /// man byter med listväljaren. En äldre hubb nämner bara [region].
+  final String standard;
 
   String get initial =>
       name.trim().isEmpty ? '?' : name.trim().substring(0, 1).toUpperCase();
@@ -50,13 +56,15 @@ class GmProfile {
       parseColor(j['color'] as String?),
       j['kids'] == true,
       lang: GmLang.fromJson(j['lang']),
-      region: j['region'] as String? ?? 'SE');
+      region: j['region'] as String? ?? 'SE',
+      standard: j['standard'] as String?);
 }
 
 class GmProfiles {
   GmProfiles._();
 
   static const _key = 'gm_profile_id';
+  static const _uiKey = 'gm_profile_ui';
   static const colors = [
     Color(0xFF8E3A8C),
     Color(0xFFD9693C),
@@ -81,11 +89,33 @@ class GmProfiles {
   static final changed = ValueNotifier<int>(0);
 
   static String? _look(GmProfile? p) =>
-      p == null ? null : '${p.id} ${p.name} ${p.hex} ${p.kids} ${p.region}';
+      p == null
+          ? null
+          : '${p.id} ${p.name} ${p.hex} ${p.kids} ${p.region} ${p.standard}';
+
+  /// Senast kända menyspråk för den valda profilen, sparat på enheten: gäller
+  /// vid start tills hubben har svarat, och när den inte svarar alls.
+  static Future<void> restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final ui = prefs.getString(_uiKey);
+    if (prefs.getInt(_key) != null && gmLanguages.contains(ui)) {
+      gmProfileLanguage ??= ui;
+    }
+  }
+
+  /// GM-skärmarna följer den valda profilens menyspråk, och inget annat.
+  static void _language() {
+    final ui = active?.lang.ui;
+    if (ui == gmProfileLanguage) return;
+    gmProfileLanguage = ui;
+    unawaited(SharedPreferences.getInstance().then(
+        (p) => ui == null ? p.remove(_uiKey) : p.setString(_uiKey, ui)));
+  }
 
   /// Säger till sidorna om den valda profilen inte är som [before].
   static void _tell(GmProfile? before) {
     final now = active;
+    _language();
     if (_look(before) != _look(now)) GmRegion.changed.value++;
     if ('${before?.lang.toJson()}' != '${now?.lang.toJson()}') changed.value++;
   }
@@ -97,7 +127,9 @@ class GmProfiles {
   /// en BuildContext.
   static Future<void> Function(String code)? onLanguage;
 
-  /// Menyerna följer den valda profilens språk.
+  /// Vespers egna skärmar följer också den valda profilens språk. Har någon
+  /// bytt språk i Vespers inställningar sätts det tillbaka här: språket väljs
+  /// i profilen och sparas i hubben.
   static Future<void> _speak() async {
     final want = active?.lang.ui;
     if (want == null || want == L10n.code) return;
@@ -108,7 +140,7 @@ class GmProfiles {
 
   /// Kontots språk gäller tills den första profilen har valts på enheten.
   static Future<void> setAccountLanguage(Object? code) async {
-    accountLanguage = gmLanguageOr(code);
+    accountLanguage = gmFallbackLanguage = gmLanguageOr(code);
     if (active != null || accountLanguage == L10n.code) return;
     final prefs = await SharedPreferences.getInstance();
     if (prefs.containsKey(AppConstants.keyLanguage)) return;
@@ -128,6 +160,18 @@ class GmProfiles {
       unawaited(_speak());
     }
     unawaited(GmChannels.load());
+    GmRegion.synced();
+  }
+
+  /// Listväljaren: sparar listan som profilen visar. Kastar om hubben inte
+  /// svarar (GmRegion behåller då valet på enheten och försöker igen).
+  static Future<void> saveList(int id, String list) async {
+    final res = await gmHttp
+        .put(Uri.parse('${await GmHub.base()}/vod/profiles/$id'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'list': list}))
+        .timeout(const Duration(seconds: 10));
+    _set(_body(res)['profiles']);
   }
 
   static Map<String, dynamic> _body(http.Response res) {

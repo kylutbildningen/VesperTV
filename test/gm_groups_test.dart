@@ -113,10 +113,19 @@ void main() {
     expect(names('ES:Deportes'), ['Teledeporte']);
     expect(GmChannels.label('ES:Deportes'), 'Deportes');
     await use(1, 'ALLA');
-    GmRegion.pickTab('SE');
     GmChannels.apply(hub(favorites: [6, 1]));
-    expect(ids(), ['favorites', 'recent', 'SE:Sverige', 'SE:Sport', 'SE:Barn']);
+    expect(ids(), [
+      'favorites',
+      'recent',
+      'SE:Sverige',
+      'SE:Sport',
+      'SE:Barn',
+      'ES:Nacionales',
+      'ES:Deportes'
+    ]);
     expect(names('favorites'), ['Teledeporte', 'SVT 1']);
+    expect(GmChannels.label('ES:Deportes'), 'ES · Deportes');
+    expect(GmChannels.label('SE:Sport'), 'Sport');
     expect(ids(region: 'ES').last, 'ES:Deportes');
   });
 
@@ -144,15 +153,11 @@ void main() {
     expect(names('recent'), ['SVT 1', 'TV4 Sport']);
   });
 
-  test('vald grupp i det andra landet öppnar dess flik', () async {
+  test('med Alla byter en vald grupp inte lista', () async {
     await use(1, 'ALLA');
-    GmRegion.pickTab('SE');
     GmChannels.select('ES:Deportes');
-    expect(GmRegion.current, 'ES');
-    GmRegion.pickTab('SE');
-    GmChannels.reset();
-    await use(1, 'ALLA');
-    expect(GmRegion.current, 'ES');
+    expect(GmRegion.current, 'ALLA');
+    expect(GmChannels.group(GmChannels.row(all)), 'ES:Deportes');
   });
 
   test('gruppen finns inte kvar: profilens första', () async {

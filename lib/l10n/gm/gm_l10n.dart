@@ -19,9 +19,20 @@ const gmLanguages = ['sv', 'en', 'es'];
 const _texts = {'sv': kGmSv, 'en': kGmEn, 'es': kGmEs};
 const _data = {'sv': kGmDataSv, 'en': kGmDataEn, 'es': kGmDataEs};
 
-/// Språket som GM-skärmarna visas på. Ett annat språk, valt i Vespers egna
-/// inställningar, ger engelska här.
-String get gmLanguage => gmLanguages.contains(L10n.code) ? L10n.code : 'en';
+/// Den valda profilens menyspråk (GmProfiles). Det styr alltid GM-skärmarna,
+/// vad Vespers egna inställningar och boxens systemspråk än säger. Null
+/// innan en profil är vald.
+String? gmProfileLanguage;
+
+/// Kontots språk (hubbens `sprak`): gäller när ingen profil är vald och appens
+/// eget språk inte finns här. Engelska väljs aldrig av sig självt.
+String gmFallbackLanguage = 'sv';
+
+/// Språket som GM-skärmarna visas på: profilens, annars appens eget om det
+/// finns här, annars kontots.
+String get gmLanguage =>
+    gmProfileLanguage ??
+    (gmLanguages.contains(L10n.code) ? L10n.code : gmFallbackLanguage);
 
 /// Okänt eller saknat språk blir svenska.
 String gmLanguageOr(Object? code) =>

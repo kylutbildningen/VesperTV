@@ -49,7 +49,9 @@ class GmRegion {
   static List<String> account = const ['SE'];
   static final changed = ValueNotifier<int>(0);
 
-  static var _tab = '';
+  /// Listväljarens val som hubben inte har bekräftat än: (profil, lista).
+  /// Gäller på enheten tills hubben svarar med samma lista.
+  static (int, String)? _picked;
 
   static String name(String code) =>
       const {'SE', 'ES', both}.contains(code) ? gt('region.$code') : code;
@@ -67,34 +69,79 @@ class GmRegion {
         .then((p) => p.setStringList(_key, regions)));
   }
 
-  /// Valen i profilen: kontots regioner och Båda.
+  /// Valen i profilen och listväljaren: kontots listor och Alla.
   static List<String> get choices =>
       account.length > 1 ? [...account, both] : account;
 
-  /// Profilens val. Barnprofilen: Sverige.
+  /// Listan profilen visar: den senast valda (hubben minns den per profil),
+  /// första gången profilens standardlista. Barnprofilen: Sverige.
   static String get choice {
     final home = account.contains('SE') ? 'SE' : account.first;
     final p = GmProfiles.active;
     if (p == null || p.kids) return home;
-    return choices.contains(p.region) ? p.region : home;
+    final picked = _picked;
+    final want = picked != null && picked.$1 == p.id ? picked.$2 : p.region;
+    return choices.contains(want) ? want : account.first;
   }
 
+  /// Alla listor samtidigt: de andra listornas grupper har landet framför.
   static bool get mixed => choice == both;
 
-  /// Flikarna överst, tom utan "Båda".
-  static List<String> get tabs => mixed ? account : const [];
+  /// Listväljaren överst på Live-start och Tablå: kontots listor och Alla.
+  /// Tom när kontot har en lista, och för barnprofilen.
+  static List<String> get tabs {
+    final p = GmProfiles.active;
+    return p == null || p.kids || account.length < 2 ? const [] : choices;
+  }
 
-  /// Landet som Live-start, Tablå och kanalremsan visar.
-  static String get current => !mixed
-      ? choice
-      : account.contains(_tab)
-          ? _tab
-          : account.first;
+  /// Listan som Live-start, Tablå och kanalremsan visar: ett land eller Alla.
+  static String get current => choice;
 
+  /// Byter lista med listväljaren. Gäller direkt och sparas på profilen i
+  /// hubben, så att valet följer med till andra enheter.
   static void pickTab(String code) {
-    if (_tab == code) return;
-    _tab = code;
+    final p = GmProfiles.active;
+    if (p == null || code == choice || !tabs.contains(code)) return;
+    _picked = (p.id, code);
     changed.value++;
+    unawaited(_save());
+  }
+
+  /// Sparar listvalet i hubben. Byts i testerna.
+  @visibleForTesting
+  static Future<void> Function(int profile, String list) saver =
+      GmProfiles.saveList;
+
+  static Future<void> _save() async {
+    final picked = _picked;
+    if (picked == null) return;
+    try {
+      await saver(picked.$1, picked.$2);
+    } catch (e) {
+      debugPrint('GM: listvalet gick inte att spara (${e.runtimeType})');
+    }
+  }
+
+  /// Profilerna är lästa från hubben: valet är sparat när hubben nämner samma
+  /// lista. Svarade hubben inte förut, sparas det nu.
+  static void synced() {
+    final picked = _picked;
+    if (picked == null) return;
+    final p = GmProfiles.all.where((p) => p.id == picked.$1).firstOrNull;
+    if (p == null || p.region == picked.$2) {
+      _picked = null;
+    } else if (!_retrying) {
+      _retrying = true;
+      unawaited(_save().whenComplete(() => _retrying = false));
+    }
+  }
+
+  static var _retrying = false;
+
+  @visibleForTesting
+  static void reset() {
+    _picked = null;
+    _retrying = false;
   }
 
   static final _prefix = RegExp(r'^([A-Z]{2}) · ');
@@ -110,7 +157,7 @@ class GmRegion {
     final want = region ?? current;
     return [
       for (final c in m.visibleChannels(category: 'tv'))
-        if (of(c) == want) c
+        if (want == both || of(c) == want) c
     ];
   }
 
@@ -138,7 +185,7 @@ class GmRegion {
   }
 }
 
-/// Flikraden "Sverige · Spanien".
+/// Listväljaren "Lista: Sverige · España · Alla".
 class GmRegionTabs extends StatelessWidget {
   const GmRegionTabs({super.key, required this.focused, required this.onTap});
   final bool focused;
@@ -147,6 +194,11 @@ class GmRegionTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Row(mainAxisSize: MainAxisSize.min, children: [
+        Padding(
+          padding: const EdgeInsets.only(right: 16),
+          child: Text(gt('region.list'),
+              style: gmStyle(22, weight: FontWeight.w600, color: gmText)),
+        ),
         for (final code in GmRegion.tabs)
           GestureDetector(
             onTap: () => onTap(code),
