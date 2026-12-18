@@ -15,6 +15,7 @@ import '../models/channel.dart';
 import '../models/epg_program.dart';
 import 'gm_auth.dart';
 import 'gm_epg_extra.dart';
+import 'gm_hub.dart';
 import 'gm_profiles.dart';
 
 const gmBg = Color(0xFF06101A);
@@ -239,8 +240,13 @@ class GmImage extends StatelessWidget {
     final u = url;
     final empty = fallback ?? const SizedBox.shrink();
     if (u == null || u.isEmpty || !u.startsWith('http')) return empty;
+    // Hubbens logotyper: appens väg med enhetens token, på den adress som
+    // svarar nu. Cachas per fil, så att bytet hemma/ute inte hämtar om dem.
+    final logo = GmHub.logo(u);
     return CachedNetworkImage(
-      imageUrl: u,
+      imageUrl: logo?.url ?? u,
+      httpHeaders: logo?.headers,
+      cacheKey: logo?.cacheKey,
       fit: fit,
       alignment: alignment,
       memCacheWidth: cacheWidth,

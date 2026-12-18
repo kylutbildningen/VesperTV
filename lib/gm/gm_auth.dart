@@ -86,6 +86,13 @@ class GmAuth {
 
   static bool get signedIn => _token != null;
 
+  /// Authorization för bilder som hämtas utanför [gmHttp] (hubbens
+  /// logotyper, [GmHub.logo]). Tom när appen inte är inloggad.
+  static Map<String, String> get headers {
+    final token = _token;
+    return token == null ? const {} : {'Authorization': 'Bearer $token'};
+  }
+
   /// Banner de sista sju dagarna: "Kontot går ut om X dagar".
   static String? get expiryBanner {
     final d = daysLeft;

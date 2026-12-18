@@ -22,6 +22,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../models/playlist_profile.dart';
 import '../services/playlist_manager.dart';
 import '../services/storage_service.dart';
+import '../utils/xtream.dart';
 import 'gm_auth.dart';
 import 'gm_hub.dart';
 
@@ -57,6 +58,32 @@ class GmXtream {
       _storage.write(key: _key, value: jsonEncode(_creds));
 
   static String get _address => 'http://127.0.0.1:${_server?.port ?? 0}';
+
+  /// Listans tablå: kontots xmltv.php genom mellanhanden. Vesper härleder
+  /// bara den adressen i "Lägg till lista", så en lista som appen lägger in
+  /// själv stod utan guide (ny installation, 2026-12-18).
+  static String _guide(String local) => XtreamHelper.buildEpgUrl(
+      server: _address, username: _localUser, password: local);
+
+  /// Ska listans tablåadress bytas mot mellanhandens? Ja när den saknas,
+  /// pekar på en mellanhand (porten kan ha ändrats) eller direkt på hubben
+  /// med kontots inloggning i adressen. En guide användaren själv har lagt
+  /// in från annat håll får stå kvar.
+  @visibleForTesting
+  static bool replacesGuide(String? current, String want,
+      {bool Function(String?)? hub}) {
+    if (current == null || current.isEmpty) return true;
+    if (current == want) return false;
+    final host = Uri.tryParse(current)?.host ?? '';
+    return host == '127.0.0.1' || (hub ?? GmHub.isHub)(current);
+  }
+
+  /// Hämtar listans tablå direkt, i stället för vid nästa schemalagda
+  /// uppdatering (som kan ligga tolv timmar bort).
+  static void _loadGuide(PlaylistManager manager, String id, String url) {
+    manager.onGuidesFound
+        ?.call([(url: url, knownChannelIds: manager.knownChannelIdsFor(id))]);
+  }
 
   // ---------- Mellanhanden ----------
   static Future<void> _start() async {
@@ -220,14 +247,19 @@ class GmXtream {
           _creds = c = {...c, 'playlist': mine.id};
           await _save();
         }
+        final want = _guide(c['local']!);
+        final guide = replacesGuide(mine.epgUrl, want);
         if (mine.xtreamServer != _address ||
             mine.xtreamUsername != _localUser ||
-            mine.xtreamPassword != c['local']) {
+            mine.xtreamPassword != c['local'] ||
+            guide) {
           await manager.updatePlaylist(mine.copyWith(
               xtreamServer: _address,
               xtreamUsername: _localUser,
-              xtreamPassword: c['local']));
+              xtreamPassword: c['local'],
+              epgUrl: guide ? want : mine.epgUrl));
           await manager.loadPlaylist(mine.id);
+          if (guide) _loadGuide(manager, mine.id, want);
         }
         if (!mine.enabled) await manager.setPlaylistEnabled(mine.id, true);
         await _foreignOff(manager, all, mine.id);
@@ -242,10 +274,12 @@ class GmXtream {
         xtreamServer: _address,
         xtreamUsername: _localUser,
         xtreamPassword: c['local'],
+        epgUrl: _guide(c['local']!),
         sortOrder: all.length,
         createdAt: DateTime.now(),
       ));
       await manager.loadPlaylist(_newId);
+      _loadGuide(manager, _newId, _guide(c['local']!));
       await _foreignOff(manager, all, _newId);
     } catch (e) {
       debugPrint('GM: listan gick inte att lägga till (${e.runtimeType})');
