@@ -39,6 +39,10 @@ cd "$REPO"
 
 if [ -z "${GM_INSTALL_ONLY:-}" ]; then
 START=$(date +%s)
+# Versionskoden måste öka för varje bygge, annars vägrar Android installera
+# det ovanpå det gamla: byggets klockslag i minuter sedan 1970.
+GM_BUILD_NUMBER="${GM_BUILD_NUMBER:-$(( START / 60 ))}"
+echo "Versionskod: $GM_BUILD_NUMBER"
 docker run --rm \
   -v "$REPO":/src -w /src \
   -v moonfin-gm-pub-cache:/root/.pub-cache \
@@ -48,6 +52,7 @@ docker run --rm \
   -e VESPER_ABIS="$GM_ABI" -e GM_TARGET="$GM_TARGET" \
   -e GM_HUB_URL="$GM_HUB_URL" -e GM_HUB_REMOTE="$GM_HUB_REMOTE" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+  -e GM_BUILD_NUMBER="$GM_BUILD_NUMBER" \
   "$IMAGE" bash -c '
     set -euo pipefail
     trap "chown -R $HOST_UID:$HOST_GID /src; chmod 600 /src/android/key.properties /src/android/app/gm-release.keystore" EXIT
@@ -57,6 +62,7 @@ docker run --rm \
 org.gradle.jvmargs=-Xmx6G -XX:MaxMetaspaceSize=2G -XX:ReservedCodeCacheSize=512m
 PROPS
     flutter build apk --release --target-platform "$GM_TARGET" \
+      --build-number="$GM_BUILD_NUMBER" \
       --android-project-arg=vesperGm=true \
       --android-project-arg=wireguardAbis="$VESPER_ABIS" \
       --dart-define=VESPER_GM=true \
@@ -67,6 +73,9 @@ END=$(date +%s)
 
 echo
 echo "Byggtid: $(( (END-START)/60 )) min $(( (END-START)%60 )) s"
+# Byggets version, läst av gm-publicera.sh när bygget läggs bakom /v.
+printf '{"code": %s, "name": "%s"}\n' "$GM_BUILD_NUMBER" \
+  "$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)" > build/gm-version.json
 fi
 [ -f "$APK" ] || { echo "Saknar $APK: bygg först." >&2; exit 1; }
 ls -lh "$APK" | awk '{print "APK: " $NF " (" $5 ")"}'

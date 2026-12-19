@@ -47,6 +47,7 @@ import 'gm_region.dart';
 import 'gm_search_screen.dart';
 import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
+import 'gm_update.dart';
 import 'gm_vod.dart';
 import 'gm_vod_screen.dart';
 
@@ -136,6 +137,10 @@ class _GmLiveHomeState extends State<GmLiveHome>
         Timer.periodic(const Duration(minutes: 20), (_) => _refreshList());
     Timer(const Duration(seconds: 12), _refreshList);
     WidgetsBinding.instance.addPostFrameCallback((_) => _startup());
+    GmUpdate.available.addListener(_offerUpdate);
+    GmVod.closed.addListener(_offerUpdate);
+    GmUpdate.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerUpdate());
   }
 
   /// Vilka kanaler som bara visar en platshållare, för Populärt.
@@ -217,8 +222,16 @@ class _GmLiveHomeState extends State<GmLiveHome>
     }
   }
 
+  /// Ny version bakom /v: rutan visas här på hemskärmen, aldrig under
+  /// uppspelning (GmUpdate.offer kontrollerar det).
+  void _offerUpdate() {
+    if (mounted) unawaited(GmUpdate.offer(context));
+  }
+
   @override
   void dispose() {
+    GmUpdate.available.removeListener(_offerUpdate);
+    GmVod.closed.removeListener(_offerUpdate);
     if (GmHome.current == this) GmHome.current = null;
     _signal.stop();
     _playback.removeListener(_playbackChanged);
@@ -665,6 +678,7 @@ class _GmLiveHomeState extends State<GmLiveHome>
       if (!mounted || jump != _jumps) return;
       _focus.requestFocus();
       _recompute();
+      _offerUpdate();
       if (picked is String) {
         _openRail(gmRailIndexOf(picked));
       } else if (GmProfiles.kids) {
