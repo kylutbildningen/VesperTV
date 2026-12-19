@@ -8,7 +8,9 @@ import 'package:provider/provider.dart';
 
 import '../../services/music/music_player.dart';
 import '../music/music_settings_screen.dart';
+import '../../gm/gm_update.dart';
 import '../../l10n/l10n.dart';
+import '../../utils/alpha_build.dart';
 import 'wireguard_screen.dart';
 import '../../services/playlist_wireguard.dart';
 import '../../models/playlist_profile.dart';
@@ -2611,9 +2613,14 @@ class SettingsCatalog {
                   id: 'updates',
                   floating: true,
                   icon: Icons.system_update_outlined,
-                  title: tr('Check for Updates'),
-                  subtitle: tr('Download and install the latest release'),
-                  page: (_) => const CheckUpdatesScreen()),
+                  // Vesper GM: uppdateras från hubben, inte från GitHub.
+                  title: kGmBuild ? GmUpdate.settingsTitle : tr('Check for Updates'),
+                  subtitle: kGmBuild
+                      ? GmUpdate.settingsSubtitle
+                      : tr('Download and install the latest release'),
+                  page: (_) => kGmBuild
+                      ? const GmUpdateScreen()
+                      : const CheckUpdatesScreen()),
             // Discord suggestion, 2026-12-04: "a change log page within
             // settings". Same rule: App Store builds don't read GitHub.
             if (!appStoreBuild)

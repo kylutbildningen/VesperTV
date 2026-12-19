@@ -28,6 +28,7 @@ import 'gm_region.dart';
 import 'gm_play.dart';
 import 'gm_sport_screen.dart';
 import 'gm_ui.dart';
+import 'gm_update.dart';
 import 'gm_vod.dart';
 import 'gm_vod_detail.dart';
 
@@ -106,10 +107,24 @@ class _GmVodScreenState extends State<GmVodScreen> {
     }
     GmVod.closed.addListener(_load);
     _load();
+    if (widget.home) {
+      GmUpdate.available.addListener(_offerUpdate);
+      GmVod.closed.addListener(_offerUpdate);
+      GmUpdate.start();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _offerUpdate());
+    }
+  }
+
+  /// Ny version bakom /v: rutan visas här på hemskärmen, aldrig under
+  /// uppspelning (GmUpdate.offer kontrollerar det).
+  void _offerUpdate() {
+    if (mounted) unawaited(GmUpdate.offer(context));
   }
 
   @override
   void dispose() {
+    GmUpdate.available.removeListener(_offerUpdate);
+    GmVod.closed.removeListener(_offerUpdate);
     GmVod.closed.removeListener(_load);
     if (widget.home) {
       GmRegion.changed.removeListener(_regionChanged);
