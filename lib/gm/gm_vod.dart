@@ -23,6 +23,7 @@ import '../utils/constants.dart';
 import 'gm_auth.dart';
 import 'gm_hub.dart';
 import 'gm_profiles.dart';
+import 'gm_quality.dart';
 import 'gm_tracks.dart';
 
 /// Kort i en rad (film eller serie).
@@ -171,6 +172,11 @@ class GmVodPlay {
     this.duration = Duration.zero,
     this.service = '',
     this.version = '',
+    this.res = '',
+    this.kbps = 0,
+    this.versions = const [],
+    this.switchTo,
+    this.after,
   });
   final int titleId;
   final bool series;
@@ -195,27 +201,43 @@ class GmVodPlay {
   final String service;
   final String version;
 
+  /// Versionens upplösning enligt hubben ("4K", "1080p", "HD" = inte läst)
+  /// och bithastighet (kbit/s, 0 = okänd).
+  final String res;
+  final num kbps;
+
+  /// Alla versioner av filmen eller avsnittet: spelarens meny Kvalitet.
+  final List<Map<String, dynamic>> versions;
+
+  /// Samma film eller avsnitt i versionen [v], från läget [at].
+  final GmVodPlay Function(Map<String, dynamic> v, Duration at)? switchTo;
+
+  /// Nästa avsnitt, valt när det startar (seriens val kan ha ändrats).
+  final GmVodPlay? Function()? after;
+
   /// Avsnitten efter detta, i ordning (nästa startar automatiskt).
   final List<GmVodPlay> next;
 
   /// Nästa avsnitt, med resten av kön efter sig.
-  GmVodPlay? get following => next.isEmpty
-      ? null
-      : GmVodPlay(
-          titleId: next.first.titleId,
-          series: true,
-          id: next.first.id,
-          ext: next.first.ext,
-          title: next.first.title,
-          subtitle: next.first.subtitle,
-          poster: next.first.poster,
-          season: next.first.season,
-          episode: next.first.episode,
-          duration: next.first.duration,
-          service: next.first.service,
-          version: next.first.version,
-          next: next.skip(1).toList(),
-        );
+  GmVodPlay? get following => after != null
+      ? after!()
+      : next.isEmpty
+          ? null
+          : GmVodPlay(
+              titleId: next.first.titleId,
+              series: true,
+              id: next.first.id,
+              ext: next.first.ext,
+              title: next.first.title,
+              subtitle: next.first.subtitle,
+              poster: next.first.poster,
+              season: next.first.season,
+              episode: next.first.episode,
+              duration: next.first.duration,
+              service: next.first.service,
+              version: next.first.version,
+              next: next.skip(1).toList(),
+            );
 }
 
 /// Boxens avkodare och skärm (MediaCodec och Display, läses en gång).
@@ -379,7 +401,7 @@ class GmVod {
 
   static void noteTracks(int title, Object? saved) => tracks[title] = {
         if (saved is Map)
-          for (final k in const ['audio', 'sub'])
+          for (final k in const ['audio', 'sub', 'version'])
             if (saved[k] is String) k: saved[k] as String
       };
 
@@ -445,7 +467,7 @@ class GmVod {
   }
 
   static Future<void> savePosition(GmVodPlay p, Duration pos, Duration dur,
-      {bool? watched}) async {
+      {bool? watched, int width = 0, int height = 0}) async {
     try {
       await gmHttp
           .post(await _uri('/vod/position'),
@@ -454,6 +476,12 @@ class GmVod {
                 'profile': profile,
                 'title': p.titleId,
                 'ep': p.series ? p.id : '',
+                // Bildens storlek: hubben märker versionen utan att läsa filen.
+                'id': p.id,
+                if (width > 0 && height > 0) ...{
+                  'width': width,
+                  'height': height
+                },
                 'pos': pos.inMilliseconds / 1000,
                 'dur': dur.inMilliseconds / 1000,
                 if (p.season != null) 'season': p.season,
@@ -497,10 +525,17 @@ class GmVod {
   }
 
   /// Versionen som är förvald, se [gmRankVersions].
+  /// Bara versioner inom enhetens gräns ([GmQuality.limit]). [choice] är
+  /// seriens val ("1080p|netflix"): det gäller när det ryms inom gränsen.
   static Map<String, dynamic>? best(
-      List<Map<String, dynamic>> versions, GmVodCaps caps) {
-    final r = gmRankVersions(versions, caps, GmProfiles.lang);
-    return r.isEmpty ? versions.lastOrNull : r.first.version;
+      List<Map<String, dynamic>> versions, GmVodCaps caps,
+      {String? choice}) {
+    final r = [
+      for (final x in gmRankVersions(versions, caps, GmProfiles.lang)) x.version
+    ];
+    if (r.isEmpty) return versions.lastOrNull;
+    final pool = gmWithin(r, GmQuality.limit(caps));
+    return gmChosen(pool, choice) ?? pool.first;
   }
 
   // ---------- Uppspelning ----------
@@ -590,10 +625,18 @@ bool gmCanResume(Map<String, dynamic>? position) =>
 /// Filmen i versionen [v], från läget man var på. [d] är hubbens /vod/title.
 GmVodPlay gmMoviePlay(
     GmVodCard card, Map<String, dynamic>? d, Map<String, dynamic> v,
-    {bool restart = false}) {
+    {bool restart = false, Duration? at}) {
   final position = d?['position'] as Map<String, dynamic>?;
   final pos = gmCanResume(position) && !restart ? (position!['pos'] as num) : 0;
+  final all = [
+    for (final x in d?['versions'] as List? ?? const [])
+      x as Map<String, dynamic>
+  ];
   return GmVodPlay(
+    res: gmVersionRes(v),
+    kbps: (v['kbps'] as num?) ?? 0,
+    versions: all,
+    switchTo: (x, t) => gmMoviePlay(card, d, x, at: t),
     titleId: card.id,
     series: false,
     id: '${v['id']}',
@@ -601,7 +644,7 @@ GmVodPlay gmMoviePlay(
     title: d == null ? card.title : GmVodCard(d).title,
     subtitle: gmVersionName(v),
     poster: card.poster,
-    start: Duration(milliseconds: (pos * 1000).round()),
+    start: at ?? Duration(milliseconds: (pos * 1000).round()),
     duration: Duration(seconds: ((d?['duration'] as num?) ?? 0).round()),
     service: gtData('${v['service_name'] ?? ''}'),
     version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
@@ -629,12 +672,16 @@ List<Map<String, dynamic>> gmEpisodes(Map<String, dynamic>? d) => [
 GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
     List<Map<String, dynamic>> all, GmVodCaps caps,
     {num? from}) {
-  GmVodPlay one(Map<String, dynamic> e,
-      {num at = 0, List<GmVodPlay> next = const []}) {
-    final v = GmVod.best([
-          for (final x in e['versions'] as List? ?? const [])
-            x as Map<String, dynamic>
-        ], caps) ??
+  GmVodPlay one(List<Map<String, dynamic>> eps,
+      {num at = 0, Map<String, dynamic>? pick, bool queue = true}) {
+    final e = eps.first;
+    final versions = [
+      for (final x in e['versions'] as List? ?? const [])
+        x as Map<String, dynamic>
+    ];
+    // Seriens val gäller alla avsnitt, läst när avsnittet startar.
+    final v = pick ??
+        GmVod.best(versions, caps, choice: GmVod.tracks[card.id]?['version']) ??
         e;
     return GmVodPlay(
       titleId: card.id,
@@ -653,12 +700,22 @@ GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
       duration: Duration(seconds: ((e['duration'] as num?) ?? 0).round()),
       service: gtData('${v['service_name'] ?? ''}'),
       version: '${v['quality_name'] ?? ''} · ${v['category'] ?? ''}',
-      next: next,
+      res: versions.isEmpty ? '' : gmVersionRes(v),
+      kbps: (v['kbps'] as num?) ?? 0,
+      versions: versions,
+      switchTo: (x, t) =>
+          one(eps, at: t.inMilliseconds / 1000, pick: x, queue: queue),
+      after: queue && eps.length > 1 ? () => one(eps.sublist(1)) : null,
+      next: queue
+          ? [
+              for (var i = 1; i < eps.length; i++)
+                one(eps.sublist(i, i + 1), queue: false)
+            ]
+          : const [],
     );
   }
 
   final e = all.first;
-  return one(e,
-      at: from ?? (e['watched'] == true ? 0 : (e['pos'] as num?) ?? 0),
-      next: [for (final n in all.skip(1)) one(n)]);
+  return one(all,
+      at: from ?? (e['watched'] == true ? 0 : (e['pos'] as num?) ?? 0));
 }

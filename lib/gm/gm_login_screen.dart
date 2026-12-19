@@ -21,6 +21,8 @@ import '../services/storage_service.dart';
 import 'gm_auth.dart';
 import 'gm_profiles.dart';
 import 'gm_ui.dart';
+import 'gm_vod.dart';
+import 'gm_quality.dart';
 import 'gm_xtream.dart';
 
 const _bg = BoxDecoration(
@@ -437,18 +439,35 @@ class GmAccountScreen extends StatefulWidget {
 class _GmAccountScreenState extends State<GmAccountScreen> {
   var _index = 0;
   var _sure = false;
+  GmVodCaps _caps = const GmVodCaps({});
+  String? _notice;
 
   @override
   void initState() {
     super.initState();
     GmAuth.info.addListener(_changed);
+    GmQuality.changed.addListener(_changed);
     unawaited(GmAuth.refresh());
+    GmVod.caps().then((c) {
+      if (mounted) setState(() => _caps = c);
+    }).catchError((_) {});
   }
 
   @override
   void dispose() {
     GmAuth.info.removeListener(_changed);
+    GmQuality.changed.removeListener(_changed);
     super.dispose();
+  }
+
+  /// Högsta kvalitet: OK går till nästa val, sparat på enheten i hubben.
+  Future<void> _nextQuality() async {
+    const all = GmQuality.choices;
+    final next = all[(all.indexOf(GmQuality.setting) + 1) % all.length];
+    final ok = await GmQuality.set(next);
+    if (mounted) {
+      setState(() => _notice = ok ? null : gt('quality.saveFailed'));
+    }
   }
 
   void _changed() {
@@ -461,7 +480,8 @@ class _GmAccountScreenState extends State<GmAccountScreen> {
     if (k == LogicalKeyboardKey.arrowLeft ||
         k == LogicalKeyboardKey.arrowRight) {
       setState(() {
-        _index = 1 - _index;
+        _index = (_index + (k == LogicalKeyboardKey.arrowRight ? 1 : -1))
+            .clamp(0, 2);
         _sure = false;
       });
       return KeyEventResult.handled;
@@ -476,6 +496,9 @@ class _GmAccountScreenState extends State<GmAccountScreen> {
   void _act(int i) {
     if (i == 0) {
       Navigator.of(context).maybePop();
+    } else if (i == 1) {
+      setState(() => _index = i);
+      unawaited(_nextQuality());
     } else if (!_sure || _index != i) {
       setState(() {
         _index = i;
@@ -543,14 +566,20 @@ class _GmAccountScreenState extends State<GmAccountScreen> {
                         if (GmAuth.list.isNotEmpty)
                           _row(gt('account.list'), GmAuth.list),
                         _row(gt('account.validTo'), until),
+                        _row(gt('quality.max'), GmQuality.label(_caps)),
                       ]),
                     ),
                     const SizedBox(height: 22),
-                    Text(gt('account.manage'),
+                    Text(
+                        _notice ??
+                            (_index == 1
+                                ? gt('quality.maxHint')
+                                : gt('account.manage')),
                         style: gmStyle(26, color: _hint)),
                     const SizedBox(height: 44),
                     _Buttons([
                       gt('common.back'),
+                      gt('quality.max'),
                       _sure ? gt('account.signOutSure') : gt('account.signOut')
                     ], _index, _act),
                   ]),

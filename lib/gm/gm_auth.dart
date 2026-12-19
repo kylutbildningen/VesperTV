@@ -22,6 +22,7 @@ import 'package:http/http.dart' as http;
 import '../l10n/gm/gm_l10n.dart';
 import 'gm_hub.dart';
 import 'gm_profiles.dart';
+import 'gm_quality.dart';
 import 'gm_region.dart';
 
 /// Anrop till hubben: enhetens token går som Authorization: Bearer på
@@ -109,6 +110,7 @@ class GmAuth {
     if (state.value != GmAuthState.unknown) return;
     await GmRegion.load();
     await GmProfiles.restore();
+    await GmQuality.load();
     try {
       _token = await _storage.read(key: _key);
     } catch (e) {
@@ -137,6 +139,7 @@ class GmAuth {
       deviceName = (j['device'] as Map?)?['name'] as String? ?? '';
       expires = DateTime.tryParse(j['expires'] as String? ?? '');
       daysLeft = (j['days_left'] as num?)?.toInt();
+      GmQuality.fromHub(j['max_quality']);
       unawaited(GmProfiles.setAccountLanguage(j['sprak']));
       GmRegion.setAccount([
         for (final r in (j['regions'] as List? ?? const []))

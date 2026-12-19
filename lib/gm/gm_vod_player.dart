@@ -28,11 +28,12 @@ import '../widgets/player_controls.dart';
 import '../widgets/subtitle_overlay.dart';
 import 'gm_ai.dart';
 import 'gm_profiles.dart';
+import 'gm_quality.dart';
 import 'gm_tracks.dart';
 import 'gm_ui.dart';
 import 'gm_vod.dart';
 
-enum _Mode { hidden, bar, audio, subs, info, next }
+enum _Mode { hidden, bar, audio, subs, quality, info, next, ask }
 
 class GmVodPlayerView extends StatefulWidget {
   const GmVodPlayerView({super.key, required this.channel});
@@ -91,6 +92,14 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   double? _rate;
   GmVodCaps _caps = const GmVodCaps({});
 
+  /// Följer buffringen: efter flera avbrott frågar spelaren om en lägre
+  /// version, en gång per uppspelning.
+  var _watch = GmStallWatch();
+  var _asked = false;
+  Map<String, dynamic>? _offer;
+  Timer? _askTimer;
+  var _switching = false;
+
   @override
   void initState() {
     super.initState();
@@ -114,6 +123,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     _seekTimer?.cancel();
     _countdown?.cancel();
     _noticeTimer?.cancel();
+    _askTimer?.cancel();
     _focus.dispose();
     super.dispose();
   }
@@ -125,6 +135,9 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       // Bytt utifrån (AI-verktyget): avsnittet som lämnas sparas.
       if (_session != null && !_ended) _save();
       _session = s;
+      _watch = GmStallWatch(needKbps: (s?.kbps ?? 0).toDouble());
+      _asked = false;
+      _offer = null;
       _started = false;
       _starting = true;
       _ended = false;
@@ -215,8 +228,85 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     if (_mode != _Mode.hidden) {
       setState(() {});
       unawaited(_readStats());
+    } else if (_ready && _sinceSave.isEven) {
+      // Dold meny: buffringen följs ändå, varannan sekund.
+      unawaited(_readStats());
     }
-    if (_playing && ++_sinceSave >= 15) _save();
+    if (_playing && ++_sinceSave >= 15) {
+      _save();
+    } else if (!_playing) {
+      _sinceSave++;
+    }
+  }
+
+  /// Versionerna att byta till: de boxen kan spela.
+  List<Map<String, dynamic>> get _options => [
+        for (final v in _session?.versions ?? const <Map<String, dynamic>>[])
+          if (_caps.plays(v) || '${v['id']}' == _session?.id) v
+      ];
+
+  bool get _canSwitch => _options.length > 1 && _session?.switchTo != null;
+
+  /// Uppspelningen har buffrat flera gånger: Auto sänks på enheten om det
+  /// var 4K, och finns en lägre version frågar spelaren om den.
+  void _trouble() {
+    final s = _session;
+    if (_asked || s == null || _switching) return;
+    _asked = true;
+    final now = gmResRank(s.res);
+    if (now >= gmResRank('4K')) unawaited(GmQuality.lower());
+    final lower = [
+      for (final v in _options)
+        if (gmResRank(gmVersionRes(v)) < now) v
+    ];
+    final v = lower.isEmpty ? null : GmVod.best(lower, _caps);
+    debugPrint('GM VOD: buffrar (${_watch.stalls} avbrott, trög start '
+        '${_watch.slowStart}), ${s.res} -> ${v == null ? 'inget lägre' : gmVersionRes(v)}');
+    if (v == null || s.switchTo == null) return;
+    if (_mode != _Mode.hidden && _mode != _Mode.bar) return;
+    setState(() {
+      _offer = v;
+      _mode = _Mode.ask;
+      _btn = 0;
+    });
+    _askTimer?.cancel();
+    _askTimer = Timer(const Duration(seconds: 20), () {
+      if (mounted && _mode == _Mode.ask) {
+        setState(() {
+          _mode = _Mode.hidden;
+          _btn = -1;
+        });
+      }
+    });
+  }
+
+  /// Byter version utan att börja om: samma film eller avsnitt öppnas i
+  /// versionen [v] på läget man var på.
+  Future<void> _switch(Map<String, dynamic> v) async {
+    final s = _session;
+    if (s == null || s.switchTo == null || _switching) return;
+    if ('${v['id']}' == s.id) return;
+    final at = _seekTo ?? (_ready && !_starting ? _v!.position : _last);
+    _save();
+    _switching = true;
+    setState(() {
+      _mode = _Mode.bar;
+      _btn = -1;
+    });
+    try {
+      // För en serie gäller valet alla avsnitt, tills man ändrar det.
+      if (s.series) {
+        unawaited(GmVod.chooseTrack(s.titleId, 'version', gmVersionKey(v)));
+      }
+      await GmVod.playNext(_playback, s.switchTo!(v, at));
+      _attach();
+      _asked = true;
+    } catch (_) {
+      if (mounted) _say(gt('quality.switchFailed'));
+    } finally {
+      _switching = false;
+    }
+    _armHide();
   }
 
   Future<void> _readStats() async {
@@ -228,7 +318,21 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           'getStats', {'playerId': SubtitleTracks.playerIdOf(c)});
       if (m == null || !mounted || !identical(c, _c)) return;
       _rate = _meter.add(m) ?? _rate;
-      setState(() => _stats = {...m, 'route': route});
+      final v = _v;
+      if (v != null && !_starting && !_ended && m['nowMs'] is num) {
+        _watch.add(
+            nowMs: m['nowMs']! as num,
+            bytes: (m['bytes'] as num?) ?? 0,
+            bufferedMs: (m['bufferedMs'] as num?) ?? 0,
+            rebuffers: (m['rebuffers'] as num?) ?? 0,
+            positionMs: v.position.inMilliseconds);
+        if (_watch.troubled) _trouble();
+      }
+      if (_mode == _Mode.hidden) {
+        _stats = {...m, 'route': route};
+      } else {
+        setState(() => _stats = {...m, 'route': route});
+      }
     } catch (_) {}
   }
 
@@ -236,7 +340,10 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final s = _session;
     _sinceSave = 0;
     if (s == null || _lastDur < const Duration(seconds: 30)) return;
-    unawaited(GmVod.savePosition(s, _last, _lastDur, watched: watched));
+    unawaited(GmVod.savePosition(s, _last, _lastDur,
+        watched: watched,
+        width: (_stats['width'] as num?)?.toInt() ?? 0,
+        height: (_stats['height'] as num?)?.toInt() ?? 0));
   }
 
   /// Filmen eller avsnittet är slut: nästa avsnitt efter nedräkning.
@@ -466,6 +573,23 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
             Navigator.of(context).maybePop();
           }
         }
+      case _Mode.ask:
+        if (left || right) _btn = _btn == 0 ? 1 : 0;
+        if (ok) {
+          _askTimer?.cancel();
+          final v = _offer;
+          if (_btn == 0 && v != null) {
+            unawaited(_switch(v));
+          } else {
+            _mode = _Mode.hidden;
+            _btn = -1;
+          }
+        }
+      case _Mode.quality:
+        final n = _options.length;
+        if (up) _menuIndex = (_menuIndex - 1).clamp(0, n - 1);
+        if (down) _menuIndex = (_menuIndex + 1).clamp(0, n - 1);
+        if (ok && n > 0) unawaited(_switch(_options[_menuIndex]));
       case _Mode.audio:
       case _Mode.subs:
         final n = _mode == _Mode.audio ? _audio.length : _subs.length + 1;
@@ -488,8 +612,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
             _mode = _Mode.hidden;
           }
         } else {
-          if (left) _btn = (_btn - 1).clamp(0, 3);
-          if (right) _btn = (_btn + 1).clamp(0, 3);
+          if (left) _btn = (_btn - 1).clamp(0, _canSwitch ? 4 : 3);
+          if (right) _btn = (_btn + 1).clamp(0, _canSwitch ? 4 : 3);
           if (up) _btn = -1;
           if (ok) _button();
         }
@@ -517,6 +641,10 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       case 3:
         _mode = _Mode.info;
         unawaited(_readStats());
+      case 4:
+        final i = _options.indexWhere((v) => '${v['id']}' == _session?.id);
+        _menuIndex = i < 0 ? 0 : i;
+        _mode = _Mode.quality;
     }
   }
 
@@ -551,8 +679,15 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   void _back() {
     setState(() {
-      if (_mode == _Mode.audio || _mode == _Mode.subs || _mode == _Mode.info) {
+      if (_mode == _Mode.audio ||
+          _mode == _Mode.subs ||
+          _mode == _Mode.quality ||
+          _mode == _Mode.info) {
         _mode = _Mode.bar;
+      } else if (_mode == _Mode.ask) {
+        _askTimer?.cancel();
+        _mode = _Mode.hidden;
+        _btn = -1;
       } else if (_mode == _Mode.next) {
         _countdown?.cancel();
         _mode = _Mode.hidden;
@@ -600,7 +735,9 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
                 left: 0,
                 right: 0,
                 bottom: MediaQuery.sizeOf(context).height *
-                    (_mode == _Mode.hidden || _mode == _Mode.next
+                    (_mode == _Mode.hidden ||
+                            _mode == _Mode.next ||
+                            _mode == _Mode.ask
                         ? 0.08
                         : 0.33),
                 child: IgnorePointer(child: SubtitleOverlay(controller: c)),
@@ -621,11 +758,16 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
                     if (_mode == _Mode.bar ||
                         _mode == _Mode.audio ||
                         _mode == _Mode.subs ||
+                        _mode == _Mode.quality ||
                         _mode == _Mode.info)
                       Positioned(
                           left: 80, right: 80, bottom: 60, child: _panel()),
-                    if (_mode == _Mode.audio || _mode == _Mode.subs)
+                    if (_mode == _Mode.audio ||
+                        _mode == _Mode.subs ||
+                        _mode == _Mode.quality)
                       Positioned(right: 80, bottom: 345, child: _menu()),
+                    if (_mode == _Mode.ask)
+                      Positioned(right: 80, bottom: 80, child: _askPanel()),
                     if (_mode == _Mode.info)
                       Positioned(right: 80, bottom: 345, child: _info()),
                     if (_mode == _Mode.next)
@@ -764,6 +906,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
               })),
           _button2(2, gt('play.startOver')),
           _button2(3, gt('player.info')),
+          if (_canSwitch)
+            _button2(4, gt('quality.button', {'name': _playingRes})),
           Expanded(
             child: Text(gt('player.vodHint'),
                 maxLines: 1,
@@ -807,19 +951,72 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           gt('info.fileValue',
               {'size': gmSize(size), 'rate': gmRate(size * 8 / secs / 1000)})
         ),
+      // Det som spelas (bildens verkliga upplösning) och enhetens gräns.
+      (
+        gt('quality.name'),
+        gt('quality.infoValue',
+            {'res': _playingRes, 'limit': GmQuality.label(_caps)})
+      ),
       (gt('info.version'), s?.version ?? ''),
       (gt('info.source'), s?.service ?? ''),
     ]);
   }
 
+  /// Upplösningen som spelas: bildens egen när spelaren läst den, annars
+  /// hubbens uppgift om versionen.
+  String get _playingRes {
+    final r = gmResolution((_stats['width'] as num?)?.toInt() ?? 0,
+        (_stats['height'] as num?)?.toInt() ?? 0);
+    return r.isNotEmpty ? r : _session?.res ?? '';
+  }
+
+  Widget _askPanel() {
+    Widget b(int i, String t) => Container(
+          margin: const EdgeInsets.only(right: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
+          decoration: BoxDecoration(
+              color: _btn == i ? gmFocusYellow : gmChip,
+              borderRadius: BorderRadius.circular(24)),
+          child: Text(t,
+              style: gmStyle(23,
+                  weight: FontWeight.w600, color: _btn == i ? gmInk : gmText)),
+        );
+    final v = _offer;
+    return Container(
+      width: 760,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+          color: const Color(0xF00E1C2B),
+          borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(gt('quality.ask', {'res': v == null ? '' : gmVersionRes(v)}),
+            style: gmStyle(30, weight: FontWeight.w700, color: gmAccent)),
+        const SizedBox(height: 6),
+        Text(gt('quality.askWhy'), style: gmStyle(22, color: gmMuted)),
+        const SizedBox(height: 16),
+        Row(children: [b(0, gt('quality.yes')), b(1, gt('quality.no'))]),
+      ]),
+    );
+  }
+
   Widget _menu() {
     final audio = _mode == _Mode.audio;
-    final rows = audio
-        ? [for (final t in _audio) (_audioName(t, long: true), t.isSelected)]
-        : [
-            (gt('player.off'), !_subs.any(_subOn)),
-            for (final t in _subs) (gmSubName(t, long: true), _subOn(t))
-          ];
+    final quality = _mode == _Mode.quality;
+    final names = quality ? gmQualityNames(_options) : const <String>[];
+    final rows = quality
+        ? [
+            for (var i = 0; i < names.length; i++)
+              (names[i], '${_options[i]['id']}' == _session?.id)
+          ]
+        : audio
+            ? [
+                for (final t in _audio)
+                  (_audioName(t, long: true), t.isSelected)
+              ]
+            : [
+                (gt('player.off'), !_subs.any(_subOn)),
+                for (final t in _subs) (gmSubName(t, long: true), _subOn(t))
+              ];
     final first = (_menuIndex - 7).clamp(0, 999);
     return Container(
       width: 620,
@@ -830,7 +1027,12 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         border: Border.all(color: gmChipSolid, width: 2),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(audio ? gt('player.audioTrack') : gt('player.subtitles'),
+        Text(
+            quality
+                ? gt('quality.name')
+                : audio
+                    ? gt('player.audioTrack')
+                    : gt('player.subtitles'),
             style: gmStyle(24, weight: FontWeight.w600, color: gmMuted)),
         for (var i = first; i < rows.length && i < first + 9; i++)
           Container(
