@@ -207,6 +207,8 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
       // Språkraderna: vänster/höger eller OK byter värde.
       e.lang =
           e.lang.cycle(_row - 6, k == LogicalKeyboardKey.arrowLeft ? -1 : 1);
+      // En profil som finns: valet gäller och sparas direkt, utan "Spara".
+      if (e.id != null) unawaited(_saveLang(e));
     } else if (k == LogicalKeyboardKey.arrowLeft && _col > 0) {
       _col--;
     } else if (k == LogicalKeyboardKey.arrowRight && _col < _len(_row) - 1) {
@@ -288,6 +290,22 @@ class _GmProfileScreenState extends State<GmProfileScreen> {
       if (mounted) setState(() => _notice = gt('profile.saveFailed'));
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveLang(_Edit e) async {
+    final lang = e.lang;
+    try {
+      await GmProfiles.saveLang(e.id!, lang);
+      if (mounted) setState(() => _notice = null);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        // Hubben sa nej eller svarade inte: visa det som gäller.
+        final now = _all.where((p) => p.id == e.id).firstOrNull;
+        if (now != null && e.lang == lang) e.lang = now.lang;
+        _notice = gt('profile.saveFailed');
+      });
     }
   }
 

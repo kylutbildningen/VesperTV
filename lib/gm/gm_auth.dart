@@ -28,6 +28,10 @@ import 'gm_region.dart';
 /// appens vägar (/app/...), aldrig i adressen.
 final http.Client gmHttp = _GmClient();
 
+/// Hubben i testerna: tar emot anropen i stället för nätet.
+@visibleForTesting
+http.Client? gmHttpTest;
+
 class _GmClient extends http.BaseClient {
   final _inner = http.Client();
 
@@ -39,7 +43,7 @@ class _GmClient extends http.BaseClient {
     }
     // Hubbens felmeddelanden på profilens språk.
     request.headers['Accept-Language'] = gmLanguage;
-    return _inner.send(request);
+    return (gmHttpTest ?? _inner).send(request);
   }
 }
 

@@ -6,6 +6,8 @@
 // egen lista. Hemnätets adress ges vid bygget; inloggningen står i gm_auth.dart.
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../models/channel.dart';
 import 'gm_auth.dart';
 import 'gm_epg_extra.dart';
@@ -153,11 +155,17 @@ class GmHub {
     return uri == null || !uri.hasScheme ? u : uri.origin;
   }
 
-  static bool get enabled => _local.isNotEmpty || _remote.isNotEmpty;
+  /// Hubbens adress i testerna (bygget där har ingen).
+  @visibleForTesting
+  static String? testOrigin;
+
+  static bool get enabled =>
+      testOrigin != null || _local.isNotEmpty || _remote.isNotEmpty;
 
   /// Hubben i hemnätet om den svarar snabbt, annars den publika adressen.
   /// Utan sökväg: för inloggningen (/device/code, /device/token).
   static Future<String> origin() async {
+    if (testOrigin != null) return testOrigin!;
     if (_remote.isEmpty || _local.isEmpty) return _origin;
     final at = _checked;
     if (at != null &&
