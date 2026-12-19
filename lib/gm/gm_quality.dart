@@ -115,7 +115,8 @@ String gmQualityName(Map<String, dynamic> v, {bool service = false}) {
         'es' => gt('quality.text.es'),
         _ => gt('quality.text.sv'),
       },
-    if (service && name.isNotEmpty) name,
+    // GM står alltid utsatt: "4K · GM".
+    if ((service || v['gm'] == true) && name.isNotEmpty) name,
   ].join(' · ');
 }
 

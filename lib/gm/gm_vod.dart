@@ -184,7 +184,15 @@ class GmVodPlay {
     this.versions = const [],
     this.switchTo,
     this.after,
+    this.gm = false,
+    this.prepare,
   });
+
+  /// En GM-version: spelas direkt, med leverantörens version som reserv.
+  final bool gm;
+
+  /// Hämtar GM-versionerna för nästa avsnitt medan det här spelas.
+  final Future<void> Function()? prepare;
   final int titleId;
   final bool series;
 
@@ -416,6 +424,34 @@ class GmVod {
       v as Map<String, dynamic>,
   ];
 
+  /// GM-versionerna av en film eller ett avsnitt. Hubben frågar källan högst
+  /// var tionde sekund och minns svaret ett dygn. [pending]: svaret kommer
+  /// om en stund, fråga igen. Fel ger en tom lista: titeln spelas ändå.
+  static Future<({List<Map<String, dynamic>> versions, bool pending})> gm(
+    int title, {
+    int? season,
+    int? episode,
+    double wait = 4,
+  }) async {
+    try {
+      final m = await _get('/vod/gm/$title', {
+        if (season != null) 'season': '$season',
+        if (episode != null) 'episode': '$episode',
+        'wait': '$wait',
+      });
+      return (
+        versions: [
+          for (final v in m['versions'] as List? ?? const [])
+            v as Map<String, dynamic>,
+        ],
+        pending: m['pending'] == true,
+      );
+    } catch (e) {
+      debugPrint('GM VOD: inga GM-versioner (${e.runtimeType})');
+      return (versions: const <Map<String, dynamic>>[], pending: false);
+    }
+  }
+
   /// Spårval för hand i en serie: gäller resten av serien i profilen.
   /// Titel -> språk; hubben sparar, appen minns under tiden.
   static final Map<int, Map<String, String>> tracks = {};
@@ -453,7 +489,7 @@ class GmVod {
             await _uri('/vod/subs', {
               'title': '${s.titleId}',
               'langs': langs.join(','),
-              if (!s.series) 'id': s.id,
+              if (!s.series || s.gm) 'id': s.id,
               if (s.season != null) 'season': '${s.season}',
               if (s.episode != null) 'episode': '${s.episode}',
             }),
@@ -501,6 +537,7 @@ class GmVod {
     bool? watched,
     int width = 0,
     int height = 0,
+    List<String> audio = const [],
   }) async {
     try {
       await gmHttp
@@ -517,6 +554,8 @@ class GmVod {
                 'width': width,
                 'height': height,
               },
+              // Ljudspråken i en GM-version: visas i versionsvalet nästa gång.
+              if (audio.isNotEmpty) 'audio': audio,
               'pos': pos.inMilliseconds / 1000,
               'dur': dur.inMilliseconds / 1000,
               if (p.season != null) 'season': p.season,
@@ -574,7 +613,7 @@ class GmVod {
     ];
     if (r.isEmpty) return versions.lastOrNull;
     final pool = gmWithin(r, GmQuality.limit(caps));
-    return gmChosen(pool, choice) ?? pool.first;
+    return gmPreferGm(pool, choice, GmProfiles.lang.audio);
   }
 
   // ---------- Uppspelning ----------
@@ -589,21 +628,38 @@ class GmVod {
 
   static Future<Channel> _channelFor(GmVodPlay p) async {
     _base = await GmHub.base();
-    // Spelaren kan inte skicka Authorization: hubben ger en biljett som bara
-    // gäller den här enheten och den här strömmen, i sex timmar.
-    final path = '/vod/play/${p.series ? 'episode' : 'movie'}/${p.id}.${p.ext}';
-    final res = await gmHttp
-        .post(
-          Uri.parse('$_base/enhet/biljett'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'path': path}),
-        )
-        .timeout(const Duration(seconds: 10));
-    if (!GmAuth.check(res) || res.statusCode != 200) {
-      throw Exception('Hubben svarade ${res.statusCode}');
+    final String url;
+    if (p.gm) {
+      // En GM-version spelas direkt från källan: hubben ger adressen, färsk.
+      final res = await gmHttp
+          .post(
+            Uri.parse('$_base/vod/gm/play'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'id': p.id}),
+          )
+          .timeout(gmFallbackAfter);
+      if (!GmAuth.check(res) || res.statusCode != 200) {
+        throw Exception('Hubben svarade ${res.statusCode}');
+      }
+      url = (jsonDecode(utf8.decode(res.bodyBytes)) as Map)['url'] as String;
+    } else {
+      // Spelaren kan inte skicka Authorization: hubben ger en biljett som bara
+      // gäller den här enheten och den här strömmen, i sex timmar.
+      final path =
+          '/vod/play/${p.series ? 'episode' : 'movie'}/${p.id}.${p.ext}';
+      final res = await gmHttp
+          .post(
+            Uri.parse('$_base/enhet/biljett'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'path': path}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (!GmAuth.check(res) || res.statusCode != 200) {
+        throw Exception('Hubben svarade ${res.statusCode}');
+      }
+      url =
+          '${GmHub.current}${(jsonDecode(utf8.decode(res.bodyBytes)) as Map)['url'] as String}';
     }
-    final ticketUrl =
-        (jsonDecode(utf8.decode(res.bodyBytes)) as Map)['url'] as String;
     // 'arc_vod_': en titel utan spellista bakom sig (som Vespers höjdpunkter),
     // annars vägrar PlaybackService med "spellistan är avstängd".
     final raw = 'arc_vod_gm_${p.series ? 'e' : 'm'}_${p.id}';
@@ -613,7 +669,7 @@ class GmVod {
       playlistId: playlistId,
       name: p.title,
       group: '',
-      url: '${GmHub.current}$ticketUrl',
+      url: url,
       logoUrl: p.poster.isEmpty ? null : p.poster,
       onDemand: true,
       transientPlayback: true,
@@ -621,6 +677,20 @@ class GmVod {
           ? {'X-VesperTV-Start': '${p.start.inMilliseconds}'}
           : const {},
     );
+  }
+
+  /// Adressen för [p]. Går en GM-version inte att öppna tas leverantörens
+  /// version i stället, utan felruta.
+  static Future<(Channel, GmVodPlay)> _open(GmVodPlay p) async {
+    try {
+      return (await _channelFor(p), p);
+    } catch (e) {
+      final other = gmFallback(p, _caps ?? const GmVodCaps({}), p.start);
+      if (other == null) rethrow;
+      debugPrint('GM VOD: GM-versionen öppnades inte (${e.runtimeType}), '
+          'leverantörens version i stället');
+      return (await _channelFor(other), other);
+    }
   }
 
   /// Startar [p] i Vespers spelare (GM-överlägget för VOD tar över där).
@@ -631,7 +701,8 @@ class GmVod {
   }) async {
     final playback = context.read<PlaybackService>();
     final nav = Navigator.of(context);
-    final channel = await _channelFor(p);
+    final (channel, played) = await _open(p);
+    p = played;
     final mine = ++_plays;
     session = p;
     await playback.play(channel);
@@ -647,7 +718,8 @@ class GmVod {
 
   /// Byter till [p] i den öppna spelaren (nästa avsnitt).
   static Future<void> playNext(PlaybackService playback, GmVodPlay p) async {
-    final channel = await _channelFor(p);
+    final (channel, played) = await _open(p);
+    p = played;
     session = p;
     await playback.play(channel);
   }
@@ -655,8 +727,72 @@ class GmVod {
 
 // ---------- Det som knapparna på titelns sida startar ----------
 
-/// "4K · Netflix"
+/// En GM-version: spelas direkt från GM:s eget bibliotek.
+bool gmIsGm(Map<String, dynamic> v) => v['gm'] == true;
+
+/// Så länge får en GM-version på sig att starta innan leverantörens tar över.
+const gmFallbackAfter = Duration(seconds: 8);
+
+/// Förvalet i [pool] (bäst först, inom enhetens gräns). Seriens val gäller
+/// när det pekar ut en version. Annars går GM före när den är minst lika
+/// skarp, utom när vi vet att den saknar profilens ljudspråk [audio] och
+/// den andra har det.
+Map<String, dynamic> gmPreferGm(
+  List<Map<String, dynamic>> pool,
+  String? choice,
+  String audio,
+) {
+  final exact = choice == null || choice.isEmpty
+      ? null
+      : pool.where((v) => gmVersionKey(v) == choice).firstOrNull;
+  if (exact != null) return exact;
+  final pick = gmChosen(pool, choice) ?? pool.first;
+  if (gmIsGm(pick)) return pick;
+  final want = gmResRank(gmVersionRes(pick));
+  final g = pool
+      .where((v) => gmIsGm(v) && gmResRank(gmVersionRes(v)) >= want)
+      .firstOrNull;
+  if (g == null) return pick;
+  List<String> langs(Map<String, dynamic> v) => [
+    for (final a in v['audios'] as List? ?? const [])
+      gmLangCode('${(a as Map)['lang'] ?? ''}'),
+  ]..removeWhere((x) => x.isEmpty);
+  final has = langs(g);
+  if (audio.isNotEmpty &&
+      has.isNotEmpty &&
+      !has.contains(audio) &&
+      langs(pick).contains(audio)) {
+    return pick;
+  }
+  return g;
+}
+
+/// Versionerna med [gm] som titelns GM-versioner (de gamla byts ut).
+List<Map<String, dynamic>> gmWithGm(
+  List<Map<String, dynamic>> versions,
+  List<Map<String, dynamic>> gm,
+) => [
+  for (final v in versions)
+    if (!gmIsGm(v)) v,
+  ...gm,
+];
+
+/// Leverantörens version av det som [p] spelar i GM, från [at]. null när
+/// [p] inte är GM eller ingen annan version finns.
+GmVodPlay? gmFallback(GmVodPlay p, GmVodCaps caps, Duration at) {
+  if (!p.gm || p.switchTo == null) return null;
+  final rest = [
+    for (final v in p.versions)
+      if (!gmIsGm(v)) v,
+  ];
+  if (rest.isEmpty) return null;
+  final v = GmVod.best(rest, caps);
+  return v == null ? null : p.switchTo!(v, at);
+}
+
+/// "4K · Netflix", "1080p · GM"
 String gmVersionName(Map<String, dynamic> v) {
+  if (gmIsGm(v)) return '${gmVersionRes(v)} · ${v['service_name'] ?? 'GM'}';
   final q = v['quality'] as String? ?? '';
   return '${q == '4K DV' ? '4K Dolby Vision' : q} · ${gtData('${v['service_name'] ?? ''}')}';
 }
@@ -686,6 +822,7 @@ GmVodPlay gmMoviePlay(
     kbps: (v['kbps'] as num?) ?? 0,
     versions: all,
     switchTo: (x, t) => gmMoviePlay(card, d, x, at: t),
+    gm: gmIsGm(v),
     titleId: card.id,
     series: false,
     id: '${v['id']}',
@@ -732,6 +869,30 @@ List<Map<String, dynamic>> gmEpisodes(Map<String, dynamic>? d) => [
       e as Map<String, dynamic>,
 ];
 
+/// Lägger GM-versionerna till avsnittet [e] (hubbens avsnitt, ändras på
+/// plats). Väntar högst [wait] sekunder på svaret, frågar en gång till om det
+/// dröjer när [retry] är satt.
+Future<void> gmFetchEpisodeGm(
+  int title,
+  Map<String, dynamic> e, {
+  double wait = 8,
+  bool retry = true,
+}) async {
+  final s = (e['season'] as num?)?.toInt(), n = (e['episode'] as num?)?.toInt();
+  if (s == null || n == null) return;
+  for (var i = 0; i < (retry ? 2 : 1); i++) {
+    final got = await GmVod.gm(title, season: s, episode: n, wait: wait);
+    if (got.versions.isNotEmpty) {
+      e['versions'] = gmWithGm([
+        for (final x in e['versions'] as List? ?? const [])
+          x as Map<String, dynamic>,
+      ], got.versions);
+    }
+    if (!got.pending) return;
+    await Future<void>.delayed(const Duration(seconds: 15));
+  }
+}
+
 /// Första avsnittet i [all] med resten som kö. Ett påbörjat avsnitt
 /// fortsätter där man var ([from] går före), ett sett börjar om.
 GmVodPlay gmEpisodePlay(
@@ -759,6 +920,10 @@ GmVodPlay gmEpisodePlay(
         GmVod.best(versions, caps, choice: GmVod.tracks[card.id]?['version']) ??
         e;
     return GmVodPlay(
+      gm: gmIsGm(v),
+      prepare: queue && eps.length > 1
+          ? () => gmFetchEpisodeGm(card.id, eps[1])
+          : null,
       titleId: card.id,
       series: true,
       id: '${v['id']}',
