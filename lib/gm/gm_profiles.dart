@@ -50,6 +50,9 @@ class GmProfile {
     return v == null ? const Color(0xFF8E3A8C) : Color(0xFF000000 | v);
   }
 
+  GmProfile withLang(GmLang lang) => GmProfile(id, name, color, kids,
+      lang: lang, region: region, standard: standard);
+
   factory GmProfile.fromJson(Map<String, dynamic> j) => GmProfile(
       (j['id'] as num).toInt(),
       j['name'] as String? ?? '',
@@ -147,12 +150,103 @@ class GmProfiles {
     await onLanguage?.call(accountLanguage);
   }
 
-  static void _set(Object? list) {
-    final before = active;
-    all = [
+  /// Språkvalen som hubben senast svarade med, per profil: det som sparas
+  /// jämförs mot dem och inte mot ett val som är på väg dit.
+  static final _hubLang = <int, GmLang>{};
+
+  /// Språkval på väg till hubben, per profil (det senaste gäller).
+  static final _wanted = <int, GmLang>{};
+  static Future<void>? _sending;
+
+  /// Räknas upp vid varje språkval: ett svar på en läsning som började
+  /// dessförinnan är gammalt och får inte ta tillbaka valet.
+  static var _writes = 0;
+
+  static List<GmProfile> _read(Object? list) {
+    final read = [
       for (final p in (list as List? ?? const []))
         GmProfile.fromJson(p as Map<String, dynamic>)
     ];
+    _hubLang
+      ..clear()
+      ..addAll({for (final p in read) p.id: p.lang});
+    return read;
+  }
+
+  /// Byter språkvalen för profilen [id] på enheten. Menyerna byter direkt
+  /// när det är den valda profilen.
+  static void _show(int id, GmLang lang) {
+    final before = active;
+    all = [for (final p in all) p.id == id ? p.withLang(lang) : p];
+    if (before?.id != id) return;
+    active = all.where((p) => p.id == id).firstOrNull;
+    _tell(before);
+    unawaited(_speak());
+  }
+
+  /// Språkraderna i profilens inställningar: valet gäller direkt och sparas
+  /// direkt i hubben, utan "Spara". Trycker man flera gånger i följd sparas
+  /// det sista. Kastar om hubben säger nej eller inte svarar: då gäller det
+  /// hubben senast sa.
+  static Future<void> saveLang(int id, GmLang lang) async {
+    if (!all.any((p) => p.id == id)) return;
+    _writes++;
+    _wanted[id] = lang;
+    _show(id, lang);
+    // Ett anrop i taget, så att hubben får valen i den ordning de gjordes.
+    while (_sending != null) {
+      try {
+        await _sending;
+      } catch (_) {}
+    }
+    final run = _putLang(id, lang);
+    _sending = run;
+    try {
+      await run;
+    } finally {
+      if (identical(_sending, run)) _sending = null;
+    }
+  }
+
+  static Future<void> _putLang(int id, GmLang lang) async {
+    if (_wanted[id] != lang) return; // ett nyare val är på väg
+    try {
+      final res = await gmHttp
+          .put(Uri.parse('${await GmHub.base()}/vod/profiles/$id'),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode({'lang': lang.toSave(_hubLang[id])}))
+          .timeout(const Duration(seconds: 10));
+      final list = _body(res)['profiles'];
+      _writes++;
+      if (_wanted[id] == lang) {
+        _wanted.remove(id);
+        _set(list);
+      } else {
+        _read(list);
+      }
+    } catch (_) {
+      if (_wanted[id] == lang) {
+        _wanted.remove(id);
+        final was = _hubLang[id];
+        if (was != null) _show(id, was);
+      }
+      rethrow;
+    }
+  }
+
+  @visibleForTesting
+  static void reset() {
+    all = const [];
+    active = null;
+    gmProfileLanguage = null;
+    _hubLang.clear();
+    _wanted.clear();
+    _sending = null;
+  }
+
+  static void _set(Object? list) {
+    final before = active;
+    all = _read(list);
     final id = active?.id;
     if (id != null) {
       active = all.where((p) => p.id == id).firstOrNull;
@@ -191,10 +285,14 @@ class GmProfiles {
   static Future<bool> reload() async {
     if (!GmHub.enabled) return false;
     try {
+      final writes = _writes;
       final res = await gmHttp
           .get(Uri.parse('${await GmHub.base()}/vod/profiles'))
           .timeout(const Duration(seconds: 10));
-      _set(_body(res)['profiles']);
+      final list = _body(res)['profiles'];
+      // Ett språkval gjordes medan frågan var ute: svaret är äldre än valet.
+      if (writes != _writes || _wanted.isNotEmpty) return true;
+      _set(list);
       if (active == null) {
         final saved = (await SharedPreferences.getInstance()).getInt(_key);
         active = all.where((p) => p.id == saved).firstOrNull;
@@ -232,7 +330,7 @@ class GmProfiles {
       'name': name,
       'color': GmProfile(0, '', color, false).hex,
       'kids': kids,
-      'lang': lang.toSave(all.where((p) => p.id == id).firstOrNull?.lang),
+      'lang': lang.toSave(_hubLang[id]),
       'region': region,
     });
     const headers = {'Content-Type': 'application/json'};
