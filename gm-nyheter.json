@@ -2,16 +2,19 @@
   "sv": [
     "Serier visar alla säsonger och avsnitt, även de som bara finns i GM Bibliotek",
     "Appen säger till när en ny version finns och uppdaterar sig själv",
-    "Sök efter uppdatering finns under Inställningar"
+    "Sök efter uppdatering finns under Inställningar",
+    "Avsnitt som saknar ström visas som \"Inte tillgängligt just nu\" i stället för ett fel"
   ],
   "en": [
     "Series show every season and episode, including those only in GM Library",
     "The app tells you when a new version is out and updates itself",
-    "Check for update is under Settings"
+    "Check for update is under Settings",
+    "Episodes without a stream show \"Not available right now\" instead of an error"
   ],
   "es": [
     "Las series muestran todas las temporadas y episodios, también los que solo están en Biblioteca GM",
     "La app avisa cuando hay una versión nueva y se actualiza sola",
-    "Buscar actualización está en Ajustes"
+    "Buscar actualización está en Ajustes",
+    "Los episodios sin emisión muestran \"No disponible ahora\" en lugar de un error"
   ]
 }
