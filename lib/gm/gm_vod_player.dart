@@ -141,7 +141,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       // GM spelas direkt: startar den inte i tid tar leverantörens över.
       _gmTimer?.cancel();
       if (s != null && s.gm) {
-        _gmTimer = Timer(gmFallbackAfter, () => _gmFallback(s, 'ingen start'));
+        _gmTimer = Timer(gmFallbackAfter, () => _gmFallback(s, late: true));
       }
       if (s?.prepare != null) unawaited(s!.prepare!().catchError((_) {}));
       _asked = false;
@@ -192,12 +192,12 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   /// GM-versionen [s] startade inte eller gav fel: samma film eller avsnitt
   /// i leverantörens version, utan felruta.
-  Future<void> _gmFallback(GmVodPlay s, String why) async {
+  Future<void> _gmFallback(GmVodPlay s, {bool late = false}) async {
     if (!mounted || !identical(s, _session) || _switching) return;
-    if (why == 'ingen start' && _ready) return;
+    if (late && _ready) return;
     final at = _ready && !_starting ? _v!.position : s.start;
     final other = gmFallback(s, _caps, at);
-    debugPrint('GM VOD: GM-versionen spelar inte ($why), '
+    debugPrint('GM VOD: GM-versionen spelar inte (${late ? 'sen' : 'fel'}), '
         '${other == null ? 'ingen annan version' : 'leverantörens i stället'}');
     if (other == null) return;
     _gmTimer?.cancel();
@@ -215,7 +215,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final v = _v;
     final s = _session;
     if (v != null && s != null && s.gm && v.hasError) {
-      unawaited(_gmFallback(s, 'fel'));
+      unawaited(_gmFallback(s));
       return;
     }
     if (v == null || s == null || !v.isInitialized) return;
