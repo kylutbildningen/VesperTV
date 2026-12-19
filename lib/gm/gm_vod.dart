@@ -415,7 +415,10 @@ class GmVod {
   static Future<Map<String, dynamic>> service(String id, String kind) =>
       _get('/vod/service/$id', {'kind': kind});
 
-  static Future<Map<String, dynamic>> title(int id) => _get('/vod/title/$id');
+  /// all=1: seriens alla säsonger och avsnitt, också de som bara har GM som
+  /// källa (en äldre app utan stöd för dem ber inte om det).
+  static Future<Map<String, dynamic>> title(int id) =>
+      _get('/vod/title/$id', {'all': '1'});
 
   /// Filmens versioner med vad filerna innehåller (upplösning, ljud, storlek).
   /// Första gången läser hubben filhuvudena, det tar några sekunder.
@@ -869,28 +872,77 @@ List<Map<String, dynamic>> gmEpisodes(Map<String, dynamic>? d) => [
       e as Map<String, dynamic>,
 ];
 
+/// Ett avsnitt som leverantören saknar: GM är enda källan, och den slås upp
+/// först när avsnittet ska spelas.
+bool gmOnly(Map<String, dynamic> e) => e['gm_only'] == true;
+
+/// Har avsnittet något att spela? Leverantörens avsnitt har det alltid, ett
+/// avsnitt med bara GM som källa först när källan har svarat.
+bool gmEpisodeHasSource(Map<String, dynamic> e) =>
+    !gmOnly(e) || (e['versions'] as List? ?? const []).isNotEmpty;
+
+/// Avsnitten efter det första i [eps], från det första som går att spela:
+/// nästa avsnitt hoppar över dem som inte är tillgängliga.
+List<Map<String, dynamic>> gmNextPlayable(List<Map<String, dynamic>> eps) {
+  final i = eps.indexWhere(gmEpisodeHasSource, 1);
+  return i < 0 ? const [] : eps.sublist(i);
+}
+
+/// Hämtar GM-versionerna för det som kommer efter det första avsnittet i
+/// [eps], medan det spelas: för nästa avsnitt, och är det ett som bara har GM
+/// och saknar ström, för de följande tills ett går att spela (högst [max]
+/// uppslag, hubben frågar källan högst var tionde sekund).
+Future<void> gmPrepareNext(
+  int title,
+  List<Map<String, dynamic>> eps, {
+  int max = 4,
+  Future<bool> Function(int title, Map<String, dynamic> e) fetch =
+      gmFetchEpisodeGm,
+}) async {
+  var asked = 0;
+  for (final e in eps.skip(1)) {
+    if (!gmOnly(e)) {
+      if (asked == 0) await fetch(title, e);
+      return;
+    }
+    if (gmEpisodeHasSource(e)) return;
+    if (e['unavailable'] == true) continue;
+    if (asked++ >= max) return;
+    await fetch(title, e);
+    if (gmEpisodeHasSource(e)) return;
+  }
+}
+
 /// Lägger GM-versionerna till avsnittet [e] (hubbens avsnitt, ändras på
-/// plats). Väntar högst [wait] sekunder på svaret, frågar en gång till om det
-/// dröjer när [retry] är satt.
-Future<void> gmFetchEpisodeGm(
+/// plats). Väntar högst [wait] sekunder på svaret, frågar en gång till efter
+/// [gap] om det dröjer när [retry] är satt. false = svaret har inte kommit än.
+/// Ett avsnitt med bara GM som saknar ström märks unavailable.
+Future<bool> gmFetchEpisodeGm(
   int title,
   Map<String, dynamic> e, {
   double wait = 8,
   bool retry = true,
+  Duration gap = const Duration(seconds: 15),
 }) async {
   final s = (e['season'] as num?)?.toInt(), n = (e['episode'] as num?)?.toInt();
-  if (s == null || n == null) return;
-  for (var i = 0; i < (retry ? 2 : 1); i++) {
+  if (s == null || n == null) return true;
+  final tries = retry ? 2 : 1;
+  for (var i = 0; i < tries; i++) {
     final got = await GmVod.gm(title, season: s, episode: n, wait: wait);
     if (got.versions.isNotEmpty) {
       e['versions'] = gmWithGm([
         for (final x in e['versions'] as List? ?? const [])
           x as Map<String, dynamic>,
       ], got.versions);
+      e.remove('unavailable');
     }
-    if (!got.pending) return;
-    await Future<void>.delayed(const Duration(seconds: 15));
+    if (!got.pending) {
+      if (gmOnly(e) && !gmEpisodeHasSource(e)) e['unavailable'] = true;
+      return true;
+    }
+    if (i + 1 < tries) await Future<void>.delayed(gap);
   }
+  return false;
 }
 
 /// Första avsnittet i [all] med resten som kö. Ett påbörjat avsnitt
@@ -910,6 +962,7 @@ GmVodPlay gmEpisodePlay(
     bool queue = true,
   }) {
     final e = eps.first;
+    Future<void>? prep;
     final versions = [
       for (final x in e['versions'] as List? ?? const [])
         x as Map<String, dynamic>,
@@ -922,7 +975,7 @@ GmVodPlay gmEpisodePlay(
     return GmVodPlay(
       gm: gmIsGm(v),
       prepare: queue && eps.length > 1
-          ? () => gmFetchEpisodeGm(card.id, eps[1])
+          ? () => prep ??= gmPrepareNext(card.id, eps)
           : null,
       titleId: card.id,
       series: true,
@@ -944,11 +997,18 @@ GmVodPlay gmEpisodePlay(
       versions: versions,
       switchTo: (x, t) =>
           one(eps, at: t.inMilliseconds / 1000, pick: x, queue: queue),
-      after: queue && eps.length > 1 ? () => one(eps.sublist(1)) : null,
+      // Avsnitt som inte är tillgängliga hoppas över.
+      after: queue && eps.length > 1
+          ? () {
+              final rest = gmNextPlayable(eps);
+              return rest.isEmpty ? null : one(rest);
+            }
+          : null,
       next: queue
           ? [
               for (var i = 1; i < eps.length; i++)
-                one(eps.sublist(i, i + 1), queue: false),
+                if (gmEpisodeHasSource(eps[i]))
+                  one(eps.sublist(i, i + 1), queue: false),
             ]
           : const [],
     );

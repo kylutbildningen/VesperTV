@@ -199,6 +199,8 @@ const Map<String, String> kGmEn = {
   'vod.nothing': 'Nothing to show here right now.',
   'vod.okOnly': 'Press OK to see only {service}.',
   'vod.titleFailed': "Couldn't load this title.",
+  'vod.unavailable': 'Not available right now',
+  'vod.opening': 'Opening…',
   'list.name': 'My list',
   'list.inList': 'In My list',
   'list.failed': "Couldn't update My list.",
