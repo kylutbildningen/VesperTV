@@ -53,6 +53,12 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   /// Versionen är vald för hand: byts inte när filhuvudena lästs.
   var _picked = false;
+
+  /// Avsnittet man väljer version för (håll OK i avsnittslistan).
+  Map<String, dynamic>? _epPick;
+  var _okDown = false;
+  var _okHeld = false;
+  Timer? _okHold;
   Timer? _clock;
   var _auto = false;
   bool? _inList;
@@ -77,6 +83,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
     GmProfiles.changed.removeListener(_profileChanged);
     _noticeTimer?.cancel();
     _clock?.cancel();
+    _okHold?.cancel();
     _focus.dispose();
     super.dispose();
   }
@@ -223,7 +230,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
                 {'what': '${gmEpisodeLabel(r['label'])}$left'})
             : gt('play.playEpisode', {'episode': gmEpisodeLabel('S1 A1')}),
         _listLabel,
-        if (_choices.length > 1) _versionLabel,
+        if (_base.length > 1) _versionLabel,
       ];
     }
     if (_versions.isEmpty) return [_listLabel];
@@ -256,28 +263,37 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   /// Versionerna att välja kvalitet bland: filmens, eller avsnittets för en
   /// serie (valet gäller sedan alla avsnitt).
-  List<Map<String, dynamic>> get _choices =>
+  List<Map<String, dynamic>> get _base =>
       _series ? _list(_playEp?['versions']) : _versions;
+
+  /// Raderna i listan: seriens eller filmens, eller ett enskilt avsnitts.
+  List<Map<String, dynamic>> get _choices =>
+      _epPick != null ? _list(_epPick!['versions']) : _base;
 
   /// Seriens sparade val ("1080p|netflix"), '' = bästa inom gränsen.
   String get _seriesChoice => GmVod.tracks[widget.card.id]?['version'] ?? '';
 
   /// Versionen som Spela tar.
-  Map<String, dynamic>? get _current => _series
-      ? (_choices.isEmpty
-          ? null
-          : GmVod.best(_choices, _caps, choice: _seriesChoice))
+  Map<String, dynamic>? get _baseCurrent => _series
+      ? (_base.isEmpty ? null : GmVod.best(_base, _caps, choice: _seriesChoice))
       : _version;
 
-  /// Raderna i listan: för en serie först "Auto".
-  int get _rows => _choices.length + (_series ? 1 : 0);
+  /// Versionen som är förvald i listan som visas.
+  Map<String, dynamic>? get _current => _epPick == null
+      ? _baseCurrent
+      : GmVod.best(_choices, _caps, choice: _seriesChoice);
+
+  /// "Auto" står först i seriens lista, inte i ett avsnitts.
+  int get _autoRow => _series && _epPick == null ? 1 : 0;
+
+  int get _rows => _choices.length + _autoRow;
 
   String get _versionLabel => gt('quality.button', {
         'name': _series && _seriesChoice.isEmpty
             ? gt('quality.auto')
-            : _current == null
+            : _baseCurrent == null
                 ? ''
-                : gmQualityName(_current!)
+                : gmQualityName(_baseCurrent!)
       });
 
   bool get _canPlay => _series ? _seasons.isNotEmpty : _versions.isNotEmpty;
@@ -309,9 +325,23 @@ class _GmVodDetailState extends State<GmVodDetail> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
     final k = event.logicalKey;
     final ok = gmIsSelectKey(k);
+    if (ok && _zone == _Zone.episodes && _d != null) {
+      // Kort tryck spelar avsnittet, håll öppnar avsnittets versioner.
+      if (event is KeyDownEvent) {
+        _okDown = true;
+        _okHeld = false;
+        _okHold?.cancel();
+        _okHold = Timer(const Duration(milliseconds: 650), _holdEpisode);
+      } else if (event is KeyUpEvent && _okDown) {
+        _okDown = false;
+        _okHold?.cancel();
+        if (!_okHeld && _episodes.isNotEmpty) _playEpisode(_season, _ep);
+      }
+      return KeyEventResult.handled;
+    }
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     if (ok && event is KeyRepeatEvent) return KeyEventResult.handled;
     final dx = k == LogicalKeyboardKey.arrowLeft
         ? -1
@@ -328,7 +358,13 @@ class _GmVodDetailState extends State<GmVodDetail> {
     switch (_zone) {
       case _Zone.versions:
         _verIndex = (_verIndex + dy).clamp(0, _rows - 1);
-        if (ok && _series) {
+        if (ok && _epPick != null) {
+          // Bara det här avsnittet: seriens val står kvar.
+          final v = _choices[_verIndex];
+          _epPick = null;
+          _zone = _Zone.episodes;
+          _playEpisode(_season, _ep, pick: v);
+        } else if (ok && _series) {
           // Valet gäller hela serien, på profilen, tills man ändrar det.
           unawaited(GmVod.chooseTrack(widget.card.id, 'version',
               _verIndex == 0 ? '' : gmVersionKey(_choices[_verIndex - 1])));
@@ -366,7 +402,6 @@ class _GmVodDetailState extends State<GmVodDetail> {
           _zone = _seasons.length > 1 ? _Zone.seasons : _Zone.buttons;
         }
         if (dy > 0 && _similar.isNotEmpty) _zone = _Zone.similar;
-        if (ok && _episodes.isNotEmpty) _playEpisode(_season, _ep);
       case _Zone.similar:
         if (dx != 0) {
           _sim = (_sim + dx).clamp(0, _similar.length - 1);
@@ -380,6 +415,21 @@ class _GmVodDetailState extends State<GmVodDetail> {
     }
     setState(() {});
     return KeyEventResult.handled;
+  }
+
+  void _holdEpisode() {
+    if (!mounted || _zone != _Zone.episodes || _episodes.isEmpty) return;
+    _okHeld = true;
+    _okDown = false;
+    final e = _episodes[_ep];
+    final versions = _list(e['versions']);
+    if (versions.length < 2) return _say(gt('quality.oneVersion'));
+    setState(() {
+      _epPick = e;
+      final now = _current;
+      _verIndex = now == null ? 0 : versions.indexOf(now).clamp(0, 99);
+      _zone = _Zone.versions;
+    });
   }
 
   void _button() {
@@ -428,13 +478,14 @@ class _GmVodDetailState extends State<GmVodDetail> {
     if (v != null) _run(gmMoviePlay(widget.card, _d, v, restart: restart));
   }
 
-  void _playEpisode(int season, int index, {num? from}) {
+  void _playEpisode(int season, int index,
+      {num? from, Map<String, dynamic>? pick}) {
     final all = [
       for (var s = season; s < _seasons.length; s++)
         ..._list(_seasons[s]['episodes']).skip(s == season ? index : 0)
     ];
     if (all.isEmpty) return;
-    _run(gmEpisodePlay(widget.card, _d, all, _caps, from: from));
+    _run(gmEpisodePlay(widget.card, _d, all, _caps, from: from, pick: pick));
   }
 
   Future<void> _openSimilar() async {
@@ -448,7 +499,10 @@ class _GmVodDetailState extends State<GmVodDetail> {
 
   void _back() {
     if (_zone == _Zone.versions) {
-      setState(() => _zone = _Zone.buttons);
+      setState(() {
+        _zone = _epPick != null ? _Zone.episodes : _Zone.buttons;
+        _epPick = null;
+      });
     } else {
       Navigator.of(context).pop();
     }
@@ -820,6 +874,13 @@ class _GmVodDetailState extends State<GmVodDetail> {
                         color: watched ? const Color(0xD906101A) : gmAccent,
                         textColor: watched ? gmText : const Color(0xFF06101A)),
                   ),
+                if (focused && (e['versions'] as List? ?? const []).length > 1)
+                  Positioned(
+                    right: 10,
+                    bottom: 14,
+                    child: GmTag(gt('quality.holdEpisode'),
+                        size: 16, color: const Color(0xD906101A)),
+                  ),
                 Positioned(
                   left: 0,
                   right: 0,
@@ -864,8 +925,9 @@ class _GmVodDetailState extends State<GmVodDetail> {
     final first = (_verIndex - 7).clamp(0, 999);
     final all = _choices;
     final names = gmQualityNames(all);
-    final off = _series ? 1 : 0;
+    final off = _autoRow;
     final now = _current;
+    final ep = _epPick;
     return Container(
       width: 1640,
       padding: const EdgeInsets.all(18),
@@ -876,9 +938,16 @@ class _GmVodDetailState extends State<GmVodDetail> {
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(
-            _series
-                ? gt('quality.pickSeries')
-                : gt('quality.pick', {'limit': GmQuality.label(_caps)}),
+            ep != null
+                ? gt('quality.pickEpisode', {
+                    'episode': '${gt('tag.epShort', {
+                          's': ep['season'],
+                          'e': ep['episode']
+                        })} · ${gmEpisodeTitle(ep)}'
+                  })
+                : _series
+                    ? gt('quality.pickSeries')
+                    : gt('quality.pick', {'limit': GmQuality.label(_caps)}),
             style: gmStyle(26, weight: FontWeight.w600, color: gmMuted)),
         const SizedBox(height: 10),
         for (var i = first; i < _rows && i < first + 8; i++)
@@ -893,7 +962,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
                 all[i - off],
                 names[i - off],
                 i == _verIndex,
-                (!_series || _seriesChoice.isNotEmpty) &&
+                (ep != null || !_series || _seriesChoice.isNotEmpty) &&
                     all[i - off]['id'] == now?['id']),
       ]),
     );

@@ -671,7 +671,7 @@ List<Map<String, dynamic>> gmEpisodes(Map<String, dynamic>? d) => [
 /// fortsätter där man var ([from] går före), ett sett börjar om.
 GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
     List<Map<String, dynamic>> all, GmVodCaps caps,
-    {num? from}) {
+    {num? from, Map<String, dynamic>? pick}) {
   GmVodPlay one(List<Map<String, dynamic>> eps,
       {num at = 0, Map<String, dynamic>? pick, bool queue = true}) {
     final e = eps.first;
@@ -716,6 +716,8 @@ GmVodPlay gmEpisodePlay(GmVodCard card, Map<String, dynamic>? d,
   }
 
   final e = all.first;
+  // [pick] gäller bara det första avsnittet: nästa följer seriens val.
   return one(all,
+      pick: pick,
       at: from ?? (e['watched'] == true ? 0 : (e['pos'] as num?) ?? 0));
 }
