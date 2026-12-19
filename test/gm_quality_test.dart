@@ -216,6 +216,27 @@ void main() {
       expect(q.following!.id, 'e2-4k');
       GmVod.noteTracks(7, null);
     });
+
+    test('ett avsnitt i en annan version: nästa följer seriens val', () {
+      final card = GmVodCard({'id': 8, 'kind': 'series', 'title': 'Serien'});
+      final eps = [
+        for (var i = 1; i <= 2; i++)
+          {
+            'season': 1,
+            'episode': i,
+            'title': 'A$i',
+            'versions': [ver('e$i-4k', '4K'), ver('e$i-hd', '1080p')],
+          }
+      ];
+      GmVod.noteTracks(8, {'version': '1080p|netflix'});
+      final p = gmEpisodePlay(card, null, eps, box4k,
+          pick: (eps[0]['versions']! as List)[0] as Map<String, dynamic>);
+      expect(p.id, 'e1-4k');
+      expect(p.following!.id, 'e2-hd');
+      // Seriens val är orört.
+      expect(GmVod.tracks[8]?['version'], '1080p|netflix');
+      GmVod.noteTracks(8, null);
+    });
   });
 
   group('namnen i listan', () {

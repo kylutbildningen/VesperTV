@@ -4,6 +4,12 @@
 #   ./gm-build.sh                       bara bygge
 #   ./gm-build.sh 192.168.1.95:41927    bygge + adb install -r + start
 #   GM_ABI=arm64-v8a GM_TARGET=android-arm64 ./gm-build.sh    mobil (arm64)
+#   GM_INSTALL_ONLY=1 ./gm-build.sh 192.168.1.95:5555         installera senaste bygget utan att bygga om
+#
+# Installationen följer två regler:
+#   - Box på hemmanätet: aldrig när något spelas. Skriptet avbryter (kod 3), väntar inte.
+#   - Box över Tailscale (100.64.0.0/10): bara när trådlös felsökning är påslagen, och då även om
+#     något spelas, för då är ägaren med och testar. Går den inte att nå: avbryt (kod 4).
 #
 # Signeringsnyckeln ligger utanför repot och skrivs aldrig ut:
 #   ~/moonfin-gm-keys/gm.keystore + password.txt   signering
@@ -31,6 +37,7 @@ cd "$REPO"
   PW="$(tr -d '\r\n' < "$KEYS/password.txt")"
   printf 'storeFile=/src/android/app/gm-release.keystore\nstorePassword=%s\nkeyAlias=gm\nkeyPassword=%s\n' "$PW" "$PW" > android/key.properties )
 
+if [ -z "${GM_INSTALL_ONLY:-}" ]; then
 START=$(date +%s)
 docker run --rm \
   -v "$REPO":/src -w /src \
@@ -60,11 +67,16 @@ END=$(date +%s)
 
 echo
 echo "Byggtid: $(( (END-START)/60 )) min $(( (END-START)%60 )) s"
+fi
+[ -f "$APK" ] || { echo "Saknar $APK: bygg först." >&2; exit 1; }
 ls -lh "$APK" | awk '{print "APK: " $NF " (" $5 ")"}'
 
 if [ -n "$TV_ADDR" ]; then
   ADB="${GM_ADB:-$HOME/moonfin-gm/gm-adb.sh}"
-  "$ADB" connect "$TV_ADDR"
+  "$ADB" connect "$TV_ADDR" || true
+  # Tailscale-adress (100.64.0.0/10) = box på annan plats.
+  REMOTE=0
+  if [[ "$TV_ADDR" =~ ^100\.([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 64 && BASH_REMATCH[1] <= 127 )); then REMOTE=1; fi
   # Installera bara när boxen är ledig. Upptagen är den när
   #  1. en app spelar enligt media_session (state 3),
   #  2. någon har ljudfokus (utom en app som är stängd, eller när hemskärmen ligger överst),
@@ -72,8 +84,8 @@ if [ -n "$TV_ADDR" ]; then
   #  4. spelarskärmen i Vesper GM eller Moonfin GM ligger framme, även pausad. Apparna har bara en
   #     aktivitet, så den känns igen på annat: Vesper håller skärmen tänd (KEEP_SCREEN_ON) bara i
   #     spelaren. Moonfin gör det i menyn också, men har en extra videoyta när spelaren är uppe.
-  # Svarar inte boxen räknas den som upptagen. Annars: vänta och försök igen var tionde minut
-  # (GM_WAIT_MIN ändrar det). Samma kontroll finns i Vesper GM:s och Moonfin GM:s gm-build.sh.
+  # Svarar inte boxen räknas den som upptagen. En upptagen box hemma installeras aldrig: skriptet
+  # avbryter, så att man kan fråga i stället för att vänta.
   box_free() {
     local sessions audio windows focus surfaces tasks rows pkg
     sessions=$("$ADB" -s "$TV_ADDR" shell dumpsys media_session 2>/dev/null) || return 1
@@ -107,10 +119,16 @@ if [ -n "$TV_ADDR" ]; then
         [ "$(grep -cE 'SurfaceView\[org\.moonfin\.androidtv\.gm/.*\(BLAST\)' <<<"$surfaces" || true)" -le 1 ] ;;
     esac
   }
-  until box_free; do
-    echo "Boxen används ($(date +%H:%M)): väntar ${GM_WAIT_MIN:-10} min innan nästa försök."
-    sleep $(( ${GM_WAIT_MIN:-10} * 60 ))
-  done
+  if (( REMOTE )); then
+    if [ "$("$ADB" -s "$TV_ADDR" get-state 2>/dev/null)" != "device" ]; then
+      echo "Trådlös felsökning är avstängd på $TV_ADDR: installerar inte." >&2
+      exit 4
+    fi
+    box_free || echo "Boxen spelar, men trådlös felsökning är på: installerar ändå."
+  elif ! box_free; then
+    echo "Boxen används ($(date +%H:%M)): installerar inte. Fråga innan nästa försök." >&2
+    exit 3
+  fi
   "$ADB" -s "$TV_ADDR" install -r "$REPO/$APK"
   "$ADB" -s "$TV_ADDR" shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null
 else
