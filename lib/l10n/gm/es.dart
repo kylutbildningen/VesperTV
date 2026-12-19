@@ -199,6 +199,8 @@ const Map<String, String> kGmEs = {
   'vod.nothing': 'No hay nada que mostrar aquí ahora mismo.',
   'vod.okOnly': 'Pulsa OK para ver solo {service}.',
   'vod.titleFailed': 'No se ha podido cargar este título.',
+  'vod.unavailable': 'No disponible en este momento',
+  'vod.opening': 'Abriendo…',
   'list.name': 'Mi lista',
   'list.inList': 'En Mi lista',
   'list.failed': 'No se ha podido cambiar Mi lista.',

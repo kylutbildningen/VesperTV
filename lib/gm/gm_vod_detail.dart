@@ -156,7 +156,8 @@ class _GmVodDetailState extends State<GmVodDetail> {
   Future<void> _readGm() async {
     if (_series) {
       final e = _playEp;
-      if (e == null) return;
+      // Ett avsnitt med bara GM som källa slås upp först när det spelas.
+      if (e == null || gmOnly(e)) return;
       await gmFetchEpisodeGm(widget.card.id, e, wait: 4);
       if (mounted) setState(() {});
       return;
@@ -523,6 +524,10 @@ class _GmVodDetailState extends State<GmVodDetail> {
     _opening = true;
     try {
       await GmVod.play(context, p);
+    } catch (e) {
+      // Ingen felruta: källan svarar inte just nu.
+      debugPrint('GM VOD: gick inte att öppna (${e.runtimeType})');
+      if (mounted) _say(gt('vod.unavailable'));
     } finally {
       _opening = false;
       if (mounted) {
@@ -549,21 +554,32 @@ class _GmVodDetailState extends State<GmVodDetail> {
     ];
     if (all.isEmpty) return;
     // Avsnittets GM-versioner, om de inte redan är kända: högst 3 s väntan.
+    // Har avsnittet bara GM som källa slås den upp nu, och det får ta längre.
     if (pick == null && !_list(all.first['versions']).any(gmIsGm)) {
       final e = all.first;
+      final only = gmOnly(e);
+      if (_opening) return;
       _opening = true;
+      if (only) {
+        _noticeTimer?.cancel();
+        setState(() => _notice = gt('vod.opening'));
+      }
       gmFetchEpisodeGm(
         widget.card.id,
         e,
-        wait: 3,
-        retry: false,
+        wait: only ? 8 : 3,
+        retry: only,
+        gap: const Duration(seconds: 3),
       ).whenComplete(() {
         _opening = false;
         if (!mounted) return;
+        if (!gmEpisodeHasSource(e)) return _say(gt('vod.unavailable'));
+        if (only) setState(() => _notice = null);
         _run(gmEpisodePlay(widget.card, _d, all, _caps, from: from));
       });
       return;
     }
+    if (!gmEpisodeHasSource(all.first)) return _say(gt('vod.unavailable'));
     _run(gmEpisodePlay(widget.card, _d, all, _caps, from: from, pick: pick));
   }
 

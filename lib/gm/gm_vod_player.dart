@@ -199,7 +199,19 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final other = gmFallback(s, _caps, at);
     debugPrint('GM VOD: GM-versionen spelar inte (${late ? 'sen' : 'fel'}), '
         '${other == null ? 'ingen annan version' : 'leverantörens i stället'}');
-    if (other == null) return;
+    if (other == null) {
+      // Bara GM som källa och strömmen gav fel: kort besked, ingen felruta.
+      if (!late) {
+        _gmTimer?.cancel();
+        _say(gt('vod.unavailable'));
+        Timer(const Duration(milliseconds: 2500), () {
+          if (mounted && identical(s, _session)) {
+            Navigator.of(context).maybePop();
+          }
+        });
+      }
+      return;
+    }
     _gmTimer?.cancel();
     _switching = true;
     try {
@@ -428,8 +440,15 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   Future<void> _playNext() async {
     _countdown?.cancel();
-    final next = _session?.following;
-    if (next == null) return;
+    // Nästa avsnitts källa kan fortfarande slås upp (hoppar man tidigt).
+    final s = _session;
+    await s?.prepare
+        ?.call()
+        .timeout(const Duration(seconds: 20), onTimeout: () {})
+        .catchError((_) {});
+    if (!mounted || !identical(s, _session)) return;
+    final next = s?.following;
+    if (next == null) return _say(gt('vod.unavailable'));
     setState(() {
       _mode = _Mode.bar;
       _btn = -1;

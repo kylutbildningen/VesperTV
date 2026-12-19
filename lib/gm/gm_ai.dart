@@ -358,6 +358,15 @@ class GmAi {
       throw VesperToolError(
           '${card.title} has no season $season episode $episode.');
     }
+    // Ett avsnitt med bara GM som källa slås upp nu.
+    if (!gmEpisodeHasSource(all[i])) {
+      await gmFetchEpisodeGm(card.id, all[i],
+          gap: const Duration(seconds: 3));
+      if (!gmEpisodeHasSource(all[i])) {
+        throw VesperToolError('${card.title} season $season episode $episode '
+            'is not available right now.');
+      }
+    }
     return gmEpisodePlay(card, d, all.sublist(i), caps);
   }
 

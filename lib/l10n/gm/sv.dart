@@ -197,6 +197,8 @@ const Map<String, String> kGmSv = {
   'vod.nothing': 'Inget att visa här just nu.',
   'vod.okOnly': 'OK visar bara {service}.',
   'vod.titleFailed': 'Titeln gick inte att hämta.',
+  'vod.unavailable': 'Inte tillgängligt just nu',
+  'vod.opening': 'Öppnar…',
   'list.name': 'Min lista',
   'list.inList': 'I Min lista',
   'list.failed': 'Min lista gick inte att ändra.',
