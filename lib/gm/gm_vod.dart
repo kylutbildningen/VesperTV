@@ -731,7 +731,7 @@ class GmVod {
 bool gmIsGm(Map<String, dynamic> v) => v['gm'] == true;
 
 /// Så länge får en GM-version på sig att starta innan leverantörens tar över.
-const gmFallbackAfter = Duration(seconds: 8);
+const gmFallbackAfter = Duration(seconds: 12);
 
 /// Förvalet i [pool] (bäst först, inom enhetens gräns). Seriens val gäller
 /// när det pekar ut en version. Annars går GM före när den är minst lika

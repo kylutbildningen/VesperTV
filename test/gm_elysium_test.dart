@@ -150,8 +150,8 @@ void main() {
       expect(gmFallback(play(only[0], only), box4k, Duration.zero), isNull);
     });
 
-    test('åtta sekunder', () {
-      expect(gmFallbackAfter, const Duration(seconds: 8));
+    test('tolv sekunder', () {
+      expect(gmFallbackAfter, const Duration(seconds: 12));
     });
   });
 }
