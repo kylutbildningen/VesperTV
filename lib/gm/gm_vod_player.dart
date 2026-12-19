@@ -98,6 +98,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   var _asked = false;
   Map<String, dynamic>? _offer;
   Timer? _askTimer;
+  Timer? _gmTimer;
   var _switching = false;
 
   @override
@@ -124,6 +125,7 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     _countdown?.cancel();
     _noticeTimer?.cancel();
     _askTimer?.cancel();
+    _gmTimer?.cancel();
     _focus.dispose();
     super.dispose();
   }
@@ -136,6 +138,12 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       if (_session != null && !_ended) _save();
       _session = s;
       _watch = GmStallWatch(needKbps: (s?.kbps ?? 0).toDouble());
+      // GM spelas direkt: startar den inte i tid tar leverantörens över.
+      _gmTimer?.cancel();
+      if (s != null && s.gm) {
+        _gmTimer = Timer(gmFallbackAfter, () => _gmFallback(s, 'ingen start'));
+      }
+      if (s?.prepare != null) unawaited(s!.prepare!().catchError((_) {}));
       _asked = false;
       _offer = null;
       _started = false;
@@ -182,10 +190,36 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     }
   }
 
+  /// GM-versionen [s] startade inte eller gav fel: samma film eller avsnitt
+  /// i leverantörens version, utan felruta.
+  Future<void> _gmFallback(GmVodPlay s, String why) async {
+    if (!mounted || !identical(s, _session) || _switching) return;
+    if (why == 'ingen start' && _ready) return;
+    final at = _ready && !_starting ? _v!.position : s.start;
+    final other = gmFallback(s, _caps, at);
+    debugPrint('GM VOD: GM-versionen spelar inte ($why), '
+        '${other == null ? 'ingen annan version' : 'leverantörens i stället'}');
+    if (other == null) return;
+    _gmTimer?.cancel();
+    _switching = true;
+    try {
+      await GmVod.playNext(_playback, other);
+      _attach();
+    } catch (_) {
+    } finally {
+      _switching = false;
+    }
+  }
+
   void _onValue() {
     final v = _v;
     final s = _session;
+    if (v != null && s != null && s.gm && v.hasError) {
+      unawaited(_gmFallback(s, 'fel'));
+      return;
+    }
     if (v == null || s == null || !v.isInitialized) return;
+    _gmTimer?.cancel();
     if (!_started) {
       _started = true;
       if (s.start > const Duration(seconds: 5) &&
@@ -355,6 +389,12 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         watched: watched,
         width: (_stats['width'] as num?)?.toInt() ?? 0,
         height: (_stats['height'] as num?)?.toInt() ?? 0,
+        audio: s.gm
+            ? [
+                for (final t in _audio)
+                  if ((t.language ?? '').isNotEmpty) t.language!,
+              ]
+            : const [],
       ),
     );
   }

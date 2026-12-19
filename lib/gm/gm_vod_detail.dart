@@ -141,6 +141,7 @@ class _GmVodDetailState extends State<GmVodDetail> {
       });
       if (_series) GmVod.noteTracks(widget.card.id, d['tracks']);
       if (first && !_series && _versions.isNotEmpty) unawaited(_readVersions());
+      if (first) unawaited(_readGm());
       if (first && widget.autoPlay && !_auto && _buttons.isNotEmpty) {
         _auto = true;
         _btn = 0;
@@ -151,11 +152,43 @@ class _GmVodDetailState extends State<GmVodDetail> {
     }
   }
 
+  /// GM-versionerna: filmens, eller de för avsnittet som Spela tar.
+  Future<void> _readGm() async {
+    if (_series) {
+      final e = _playEp;
+      if (e == null) return;
+      await gmFetchEpisodeGm(widget.card.id, e, wait: 4);
+      if (mounted) setState(() {});
+      return;
+    }
+    for (var i = 0; i < 2; i++) {
+      final got = await GmVod.gm(widget.card.id, wait: i == 0 ? 4 : 8);
+      if (!mounted || _d == null) return;
+      if (got.versions.isNotEmpty) {
+        setState(() {
+          final keep = _version?['id'];
+          final v = gmWithGm(_versions, got.versions);
+          _d!['versions'] = v;
+          _version =
+              (_picked || _opening
+                  ? v.where((x) => x['id'] == keep).firstOrNull
+                  : null) ??
+              GmVod.best(v, _caps);
+          _verIndex = _verIndex.clamp(0, v.length - 1);
+        });
+      }
+      if (!got.pending) return;
+      await Future<void>.delayed(const Duration(seconds: 6));
+    }
+  }
+
   /// Vad versionerna innehåller (hubben läser filhuvudena första gången).
   Future<void> _readVersions() async {
     try {
-      final v = await GmVod.versions(widget.card.id);
+      var v = await GmVod.versions(widget.card.id);
       if (!mounted || _d == null || v.isEmpty) return;
+      // GM-versionerna kan ha kommit efter att hubben svarade.
+      if (!v.any(gmIsGm)) v = gmWithGm(v, _versions.where(gmIsGm).toList());
       setState(() {
         final keep = _version?['id'];
         _d!['versions'] = v;
@@ -433,11 +466,16 @@ class _GmVodDetailState extends State<GmVodDetail> {
     return KeyEventResult.handled;
   }
 
-  void _holdEpisode() {
+  Future<void> _holdEpisode() async {
     if (!mounted || _zone != _Zone.episodes || _episodes.isEmpty) return;
     _okHeld = true;
     _okDown = false;
     final e = _episodes[_ep];
+    // Avsnittets GM-versioner hämtas när listan öppnas.
+    if (!_list(e['versions']).any(gmIsGm)) {
+      await gmFetchEpisodeGm(widget.card.id, e, wait: 3, retry: false);
+      if (!mounted || _zone != _Zone.episodes || _episodes[_ep] != e) return;
+    }
     final versions = _list(e['versions']);
     if (versions.length < 2) return _say(gt('quality.oneVersion'));
     setState(() {
@@ -510,6 +548,22 @@ class _GmVodDetailState extends State<GmVodDetail> {
         ..._list(_seasons[s]['episodes']).skip(s == season ? index : 0),
     ];
     if (all.isEmpty) return;
+    // Avsnittets GM-versioner, om de inte redan är kända: högst 3 s väntan.
+    if (pick == null && !_list(all.first['versions']).any(gmIsGm)) {
+      final e = all.first;
+      _opening = true;
+      gmFetchEpisodeGm(
+        widget.card.id,
+        e,
+        wait: 3,
+        retry: false,
+      ).whenComplete(() {
+        _opening = false;
+        if (!mounted) return;
+        _run(gmEpisodePlay(widget.card, _d, all, _caps, from: from));
+      });
+      return;
+    }
     _run(gmEpisodePlay(widget.card, _d, all, _caps, from: from, pick: pick));
   }
 
