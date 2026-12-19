@@ -55,6 +55,8 @@ const Map<String, String> kGmEs = {
   'days.short': 'lun,mar,mié,jue,vie,sáb,dom',
   'days.long': 'Lunes,Martes,Miércoles,Jueves,Viernes,Sábado,Domingo',
   'months': 'ene,feb,mar,abr,may,jun,jul,ago,sep,oct,nov,dic',
+  'months.full': 'enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre',
+  'air.date': 'emitido el {d} de {month} de {y}',
   'date.day': '{day} {d}/{m}',
   'date.dayInText': 'el {day} {d}/{m}',
   'date.full': '{d}/{m}/{y}',

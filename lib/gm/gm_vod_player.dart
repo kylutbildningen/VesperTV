@@ -191,9 +191,11 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
       if (s.start > const Duration(seconds: 5) &&
           s.start < v.duration - const Duration(seconds: 20)) {
         final c = _c!;
-        unawaited(_toStart(c, s.start).whenComplete(() {
-          if (identical(c, _c)) _starting = false;
-        }));
+        unawaited(
+          _toStart(c, s.start).whenComplete(() {
+            if (identical(c, _c)) _starting = false;
+          }),
+        );
       } else {
         _starting = false;
       }
@@ -241,9 +243,9 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
 
   /// Versionerna att byta till: de boxen kan spela.
   List<Map<String, dynamic>> get _options => [
-        for (final v in _session?.versions ?? const <Map<String, dynamic>>[])
-          if (_caps.plays(v) || '${v['id']}' == _session?.id) v
-      ];
+    for (final v in _session?.versions ?? const <Map<String, dynamic>>[])
+      if (_caps.plays(v) || '${v['id']}' == _session?.id) v,
+  ];
 
   bool get _canSwitch => _options.length > 1 && _session?.switchTo != null;
 
@@ -257,11 +259,13 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     if (now >= gmResRank('4K')) unawaited(GmQuality.lower());
     final lower = [
       for (final v in _options)
-        if (gmResRank(gmVersionRes(v)) < now) v
+        if (gmResRank(gmVersionRes(v)) < now) v,
     ];
     final v = lower.isEmpty ? null : GmVod.best(lower, _caps);
-    debugPrint('GM VOD: buffrar (${_watch.stalls} avbrott, trög start '
-        '${_watch.slowStart}), ${s.res} -> ${v == null ? 'inget lägre' : gmVersionRes(v)}');
+    debugPrint(
+      'GM VOD: buffrar (${_watch.stalls} avbrott, trög start '
+      '${_watch.slowStart}), ${s.res} -> ${v == null ? 'inget lägre' : gmVersionRes(v)}',
+    );
     if (v == null || s.switchTo == null) return;
     if (_mode != _Mode.hidden && _mode != _Mode.bar) return;
     setState(() {
@@ -315,17 +319,20 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     try {
       final route = await GmVod.route();
       final m = await _statsChannel.invokeMapMethod<Object?, Object?>(
-          'getStats', {'playerId': SubtitleTracks.playerIdOf(c)});
+        'getStats',
+        {'playerId': SubtitleTracks.playerIdOf(c)},
+      );
       if (m == null || !mounted || !identical(c, _c)) return;
       _rate = _meter.add(m) ?? _rate;
       final v = _v;
       if (v != null && !_starting && !_ended && m['nowMs'] is num) {
         _watch.add(
-            nowMs: m['nowMs']! as num,
-            bytes: (m['bytes'] as num?) ?? 0,
-            bufferedMs: (m['bufferedMs'] as num?) ?? 0,
-            rebuffers: (m['rebuffers'] as num?) ?? 0,
-            positionMs: v.position.inMilliseconds);
+          nowMs: m['nowMs']! as num,
+          bytes: (m['bytes'] as num?) ?? 0,
+          bufferedMs: (m['bufferedMs'] as num?) ?? 0,
+          rebuffers: (m['rebuffers'] as num?) ?? 0,
+          positionMs: v.position.inMilliseconds,
+        );
         if (_watch.troubled) _trouble();
       }
       if (_mode == _Mode.hidden) {
@@ -340,10 +347,16 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final s = _session;
     _sinceSave = 0;
     if (s == null || _lastDur < const Duration(seconds: 30)) return;
-    unawaited(GmVod.savePosition(s, _last, _lastDur,
+    unawaited(
+      GmVod.savePosition(
+        s,
+        _last,
+        _lastDur,
         watched: watched,
         width: (_stats['width'] as num?)?.toInt() ?? 0,
-        height: (_stats['height'] as num?)?.toInt() ?? 0));
+        height: (_stats['height'] as num?)?.toInt() ?? 0,
+      ),
+    );
   }
 
   /// Filmen eller avsnittet är slut: nästa avsnitt efter nedräkning.
@@ -431,8 +444,11 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final own = s.series ? GmVod.tracks[s.titleId] : null;
     final now = _audio.where((t) => t.isSelected).firstOrNull;
     var lang = gmLangCode(now?.language);
-    final i = gmPickAudio([for (final t in _audio) t.language ?? ''], want,
-        remembered: own?['audio']);
+    final i = gmPickAudio(
+      [for (final t in _audio) t.language ?? ''],
+      want,
+      remembered: own?['audio'],
+    );
     if (i >= 0 && gmLangCode(_audio[i].language) != lang) {
       await c.selectAudioTrack(_audio[i].id);
       lang = gmLangCode(_audio[i].language);
@@ -440,12 +456,14 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     if (!mounted || !identical(c, _c) || _subPicked) return;
     final subs = [
       for (final t in _subs)
-        (lang: t.language ?? '', forced: t.forced, isDefault: t.isDefault)
+        (lang: t.language ?? '', forced: t.forced, isDefault: t.isDefault),
     ];
     final k = gmPickSub(subs, want, lang, remembered: own?['sub']);
     if (k >= 0) await _selectSub(c, _subs[k]);
-    debugPrint('GM VOD: ljud ${lang.isEmpty ? 'okänt' : lang}, undertext '
-        '${k < 0 ? 'av' : gmLangCode(_subs[k].language)}');
+    debugPrint(
+      'GM VOD: ljud ${lang.isEmpty ? 'okänt' : lang}, undertext '
+      '${k < 0 ? 'av' : gmLangCode(_subs[k].language)}',
+    );
     // Utan ljudspår är filen inte läst, och då vet vi inte vad som saknas.
     if (_audio.isEmpty) return;
     final missing = gmMissingSubs(subs, want, lang, remembered: own?['sub']);
@@ -455,7 +473,10 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   /// Ber hubben om texten som filen saknar och visar den när den kommer.
   /// Finns ingen händer ingenting.
   Future<void> _fetchSub(
-      VideoPlayerHdrController c, GmVodPlay s, List<String> langs) async {
+    VideoPlayerHdrController c,
+    GmVodPlay s,
+    List<String> langs,
+  ) async {
     final got = await GmVod.fetchSub(s, langs);
     debugPrint('GM VOD: hämtad undertext ${got?.lang ?? 'finns inte'}');
     if (got == null || !mounted || !identical(c, _c)) return;
@@ -474,7 +495,9 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   }
 
   Future<void> _selectSub(
-      VideoPlayerHdrController c, SubtitleTrack? pick) async {
+    VideoPlayerHdrController c,
+    SubtitleTrack? pick,
+  ) async {
     final fetched = _fetched;
     if (pick != null && gmIsFetched(pick) && fetched != null) {
       await SubtitleTracks.useExternal(c, fetched.text);
@@ -512,8 +535,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final step = _repeats < 6
         ? 10
         : _repeats < 16
-            ? 30
-            : 60;
+        ? 30
+        : 60;
     var to = (_seekTo ?? _pos) + Duration(seconds: dir * step);
     if (to < Duration.zero) to = Duration.zero;
     final max = _dur - const Duration(seconds: 3);
@@ -551,7 +574,8 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final right = k == LogicalKeyboardKey.arrowRight;
     final up = k == LogicalKeyboardKey.arrowUp;
     final down = k == LogicalKeyboardKey.arrowDown;
-    final media = k == LogicalKeyboardKey.mediaPlayPause ||
+    final media =
+        k == LogicalKeyboardKey.mediaPlayPause ||
         k == LogicalKeyboardKey.mediaPlay ||
         k == LogicalKeyboardKey.mediaPause;
     if (media && !repeat) {
@@ -717,87 +741,109 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           focusNode: _focus,
           autofocus: true,
           onKeyEvent: _onKey,
-          child: Stack(children: [
-            Positioned.fill(
-              child: VideoPlayerPane(
-                key: ValueKey((_playback.currentChannel ?? widget.channel).id),
-                showControls: false,
-                showEpgBar: false,
-                fit: fit,
-                fullScreen: true,
-              ),
-            ),
-            // Undertexten längst ner (8 % marginal), ovanför spolstapeln när
-            // överlägget visas.
-            if (c != null)
-              AnimatedPositioned(
-                duration: const Duration(milliseconds: 200),
-                left: 0,
-                right: 0,
-                bottom: MediaQuery.sizeOf(context).height *
-                    (_mode == _Mode.hidden ||
-                            _mode == _Mode.next ||
-                            _mode == _Mode.ask
-                        ? 0.08
-                        : 0.33),
-                child: IgnorePointer(child: SubtitleOverlay(controller: c)),
-              ),
-            if (_mode != _Mode.hidden || _notice != null)
+          child: Stack(
+            children: [
               Positioned.fill(
-                child: GmCanvas(
-                  banner: false,
-                  color: Colors.transparent,
-                  child: Stack(children: [
-                    if (_mode != _Mode.hidden)
-                      const Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          height: 540,
-                          child: _Shade()),
-                    if (_mode == _Mode.bar ||
-                        _mode == _Mode.audio ||
-                        _mode == _Mode.subs ||
-                        _mode == _Mode.quality ||
-                        _mode == _Mode.info)
-                      Positioned(
-                          left: 80, right: 80, bottom: 60, child: _panel()),
-                    if (_mode == _Mode.audio ||
-                        _mode == _Mode.subs ||
-                        _mode == _Mode.quality)
-                      Positioned(right: 80, bottom: 345, child: _menu()),
-                    if (_mode == _Mode.ask)
-                      Positioned(right: 80, bottom: 80, child: _askPanel()),
-                    if (_mode == _Mode.info)
-                      Positioned(right: 80, bottom: 345, child: _info()),
-                    if (_mode == _Mode.next)
-                      Positioned(right: 80, bottom: 80, child: _nextPanel()),
-                    if (_notice != null)
-                      Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 345,
-                          child: GmNotice(_notice!)),
-                  ]),
+                child: VideoPlayerPane(
+                  key: ValueKey(
+                    (_playback.currentChannel ?? widget.channel).id,
+                  ),
+                  showControls: false,
+                  showEpgBar: false,
+                  fit: fit,
+                  fullScreen: true,
                 ),
               ),
-          ]),
+              // Undertexten längst ner (8 % marginal), ovanför spolstapeln när
+              // överlägget visas.
+              if (c != null)
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 200),
+                  left: 0,
+                  right: 0,
+                  bottom:
+                      MediaQuery.sizeOf(context).height *
+                      (_mode == _Mode.hidden ||
+                              _mode == _Mode.next ||
+                              _mode == _Mode.ask
+                          ? 0.08
+                          : 0.33),
+                  child: IgnorePointer(child: SubtitleOverlay(controller: c)),
+                ),
+              if (_mode != _Mode.hidden || _notice != null)
+                Positioned.fill(
+                  child: GmCanvas(
+                    banner: false,
+                    color: Colors.transparent,
+                    child: Stack(
+                      children: [
+                        if (_mode != _Mode.hidden)
+                          const Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 540,
+                            child: _Shade(),
+                          ),
+                        if (_mode == _Mode.bar ||
+                            _mode == _Mode.audio ||
+                            _mode == _Mode.subs ||
+                            _mode == _Mode.quality ||
+                            _mode == _Mode.info)
+                          Positioned(
+                            left: 80,
+                            right: 80,
+                            bottom: 60,
+                            child: _panel(),
+                          ),
+                        if (_mode == _Mode.audio ||
+                            _mode == _Mode.subs ||
+                            _mode == _Mode.quality)
+                          Positioned(right: 80, bottom: 345, child: _menu()),
+                        if (_mode == _Mode.ask)
+                          Positioned(right: 80, bottom: 80, child: _askPanel()),
+                        if (_mode == _Mode.info)
+                          Positioned(right: 80, bottom: 345, child: _info()),
+                        if (_mode == _Mode.next)
+                          Positioned(
+                            right: 80,
+                            bottom: 80,
+                            child: _nextPanel(),
+                          ),
+                        if (_notice != null)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 345,
+                            child: GmNotice(_notice!),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _button2(int i, String text) => Container(
-        margin: const EdgeInsets.only(right: 14),
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-        decoration: BoxDecoration(
-            color: _btn == i && _mode == _Mode.bar ? gmFocusYellow : gmChip,
-            borderRadius: BorderRadius.circular(24)),
-        child: Text(text,
-            style: gmStyle(22,
-                weight: FontWeight.w600,
-                color: _btn == i && _mode == _Mode.bar ? gmInk : gmText)),
-      );
+    margin: const EdgeInsets.only(right: 14),
+    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
+    decoration: BoxDecoration(
+      color: _btn == i && _mode == _Mode.bar ? gmFocusYellow : gmChip,
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Text(
+      text,
+      style: gmStyle(
+        22,
+        weight: FontWeight.w600,
+        color: _btn == i && _mode == _Mode.bar ? gmInk : gmText,
+      ),
+    ),
+  );
 
   Widget _panel() {
     final s = _session;
@@ -812,122 +858,172 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     return Container(
       padding: const EdgeInsets.fromLTRB(26, 20, 26, 20),
       decoration: BoxDecoration(
-          color: const Color(0xE60E1C2B),
-          borderRadius: BorderRadius.circular(16)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(s?.title ?? widget.channel.name,
+        color: const Color(0xE60E1C2B),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s?.title ?? widget.channel.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: gmStyle(
+                        34,
+                        weight: FontWeight.w700,
+                        color: gmAccent,
+                      ),
+                    ),
+                    if ((s?.subtitle ?? '').isNotEmpty)
+                      // Avsnittets sändningsdatum står sist på raden, inte bland märkena.
+                      Text(
+                        [
+                          s!.subtitle,
+                          gmAired(s.air),
+                        ].where((x) => x.isNotEmpty).join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: gmStyle(22, color: gmMuted),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              GmTag(
+                _seekTo != null
+                    ? gt('player.seeking')
+                    : !_ready || buffering
+                    ? gt('player.loading')
+                    : _playing
+                    ? gt('player.playing')
+                    : gt('player.paused'),
+                size: 17,
+              ),
+              const SizedBox(width: 12),
+              Text(
+                dur > Duration.zero
+                    ? gt('time.leftEnds', {
+                        'left': gmVodDuration((dur - at).inSeconds),
+                        'time': gmEnds(dur - at),
+                      })
+                    : '',
+                style: gmStyle(
+                  24,
+                  weight: FontWeight.w700,
+                  color: gmFocusYellow,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Platsen hålls fri tills spelaren vet vad filen innehåller.
+          SizedBox(height: 32, child: GmBadges(_badges(audio, sub))),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              SizedBox(
+                width: 96,
+                child: Text(gmVodClock(at), style: gmStyle(22, color: gmSoft)),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final w = box.maxWidth;
+                    return SizedBox(
+                      height: 30,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            top: 11,
+                            child: GmProgress(
+                              frac,
+                              height: 8,
+                              track: const Color(0x55FFFFFF),
+                            ),
+                          ),
+                          Positioned(
+                            left: (w * frac - 11).clamp(0.0, w - 22),
+                            top: 4,
+                            child: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                color: _btn < 0 ? gmFocusYellow : gmText,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 110,
+                child: Text(
+                  gmVodClock(dur),
+                  textAlign: TextAlign.right,
+                  style: gmStyle(22, color: gmSoft),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _button2(
+                0,
+                audio == null
+                    ? gt('player.audio')
+                    : gt('player.audioIs', {'lang': _audioName(audio)}),
+              ),
+              _button2(
+                1,
+                gt('player.subsIs', {
+                  'lang': sub == null ? gt('player.subsOff') : gmSubName(sub),
+                }),
+              ),
+              _button2(2, gt('play.startOver')),
+              _button2(3, gt('player.info')),
+              if (_canSwitch)
+                _button2(4, gt('quality.button', {'name': _playingRes})),
+              Expanded(
+                child: Text(
+                  gt('player.vodHint'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: gmStyle(34, weight: FontWeight.w700, color: gmAccent)),
-              if ((s?.subtitle ?? '').isNotEmpty)
-                Text(s!.subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: gmStyle(22, color: gmMuted)),
-            ]),
-          ),
-          const SizedBox(width: 16),
-          GmTag(
-              _seekTo != null
-                  ? gt('player.seeking')
-                  : !_ready || buffering
-                      ? gt('player.loading')
-                      : _playing
-                          ? gt('player.playing')
-                          : gt('player.paused'),
-              size: 17),
-          const SizedBox(width: 12),
-          Text(
-              dur > Duration.zero
-                  ? gt('time.leftEnds', {
-                      'left': gmVodDuration((dur - at).inSeconds),
-                      'time': gmEnds(dur - at)
-                    })
-                  : '',
-              style:
-                  gmStyle(24, weight: FontWeight.w700, color: gmFocusYellow)),
-        ]),
-        const SizedBox(height: 12),
-        // Platsen hålls fri tills spelaren vet vad filen innehåller.
-        SizedBox(height: 32, child: GmBadges(_badges(audio, sub))),
-        const SizedBox(height: 12),
-        Row(children: [
-          SizedBox(
-              width: 96,
-              child: Text(gmVodClock(at), style: gmStyle(22, color: gmSoft))),
-          Expanded(
-            child: LayoutBuilder(builder: (context, box) {
-              final w = box.maxWidth;
-              return SizedBox(
-                height: 30,
-                child: Stack(clipBehavior: Clip.none, children: [
-                  Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 11,
-                      child: GmProgress(frac,
-                          height: 8, track: const Color(0x55FFFFFF))),
-                  Positioned(
-                    left: (w * frac - 11).clamp(0.0, w - 22),
-                    top: 4,
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                          color: _btn < 0 ? gmFocusYellow : gmText,
-                          shape: BoxShape.circle),
-                    ),
-                  ),
-                ]),
-              );
-            }),
-          ),
-          SizedBox(
-              width: 110,
-              child: Text(gmVodClock(dur),
                   textAlign: TextAlign.right,
-                  style: gmStyle(22, color: gmSoft))),
-        ]),
-        const SizedBox(height: 14),
-        Row(children: [
-          _button2(
-              0,
-              audio == null
-                  ? gt('player.audio')
-                  : gt('player.audioIs', {'lang': _audioName(audio)})),
-          _button2(
-              1,
-              gt('player.subsIs', {
-                'lang': sub == null ? gt('player.subsOff') : gmSubName(sub)
-              })),
-          _button2(2, gt('play.startOver')),
-          _button2(3, gt('player.info')),
-          if (_canSwitch)
-            _button2(4, gt('quality.button', {'name': _playingRes})),
-          Expanded(
-            child: Text(gt('player.vodHint'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: gmStyle(19, color: gmMuted)),
+                  style: gmStyle(19, color: gmMuted),
+                ),
+              ),
+            ],
           ),
-        ]),
-      ]),
+        ],
+      ),
     );
   }
 
   List<String> _badges(VideoAudioTrack? audio, SubtitleTrack? sub) =>
       _stats['width'] == null
-          ? [if ((_session?.service ?? '').isNotEmpty) _session!.service]
-          : gmPlayingBadges(_stats, _caps,
-              audioLang: audio?.language,
-              audioCodec: audio?.codec,
-              sub: sub == null ? gt('player.subsOff') : gmSubName(sub),
-              service: _session?.service ?? '');
+      ? [if ((_session?.service ?? '').isNotEmpty) _session!.service]
+      : gmPlayingBadges(
+          _stats,
+          _caps,
+          audioLang: audio?.language,
+          audioCodec: audio?.codec,
+          sub: sub == null ? gt('player.subsOff') : gmSubName(sub),
+          service: _session?.service ?? '',
+        );
 
   Widget _info() {
     final s = _session;
@@ -942,20 +1038,24 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
           [
             gmLangName(audio.language),
             gmAudioCodec(audio.codec),
-            gmChannels(audio.channelCount)
-          ].where((x) => x.isNotEmpty).join(' · ')
+            gmChannels(audio.channelCount),
+          ].where((x) => x.isNotEmpty).join(' · '),
         ),
       if (size > 0 && secs > 0)
         (
           gt('info.file'),
-          gt('info.fileValue',
-              {'size': gmSize(size), 'rate': gmRate(size * 8 / secs / 1000)})
+          gt('info.fileValue', {
+            'size': gmSize(size),
+            'rate': gmRate(size * 8 / secs / 1000),
+          }),
         ),
       // Det som spelas (bildens verkliga upplösning) och enhetens gräns.
       (
         gt('quality.name'),
-        gt('quality.infoValue',
-            {'res': _playingRes, 'limit': GmQuality.label(_caps)})
+        gt('quality.infoValue', {
+          'res': _playingRes,
+          'limit': GmQuality.label(_caps),
+        }),
       ),
       (gt('info.version'), s?.version ?? ''),
       (gt('info.source'), s?.service ?? ''),
@@ -965,37 +1065,51 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
   /// Upplösningen som spelas: bildens egen när spelaren läst den, annars
   /// hubbens uppgift om versionen.
   String get _playingRes {
-    final r = gmResolution((_stats['width'] as num?)?.toInt() ?? 0,
-        (_stats['height'] as num?)?.toInt() ?? 0);
+    final r = gmResolution(
+      (_stats['width'] as num?)?.toInt() ?? 0,
+      (_stats['height'] as num?)?.toInt() ?? 0,
+    );
     return r.isNotEmpty ? r : _session?.res ?? '';
   }
 
   Widget _askPanel() {
     Widget b(int i, String t) => Container(
-          margin: const EdgeInsets.only(right: 14),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
-          decoration: BoxDecoration(
-              color: _btn == i ? gmFocusYellow : gmChip,
-              borderRadius: BorderRadius.circular(24)),
-          child: Text(t,
-              style: gmStyle(23,
-                  weight: FontWeight.w600, color: _btn == i ? gmInk : gmText)),
-        );
+      margin: const EdgeInsets.only(right: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
+      decoration: BoxDecoration(
+        color: _btn == i ? gmFocusYellow : gmChip,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Text(
+        t,
+        style: gmStyle(
+          23,
+          weight: FontWeight.w600,
+          color: _btn == i ? gmInk : gmText,
+        ),
+      ),
+    );
     final v = _offer;
     return Container(
       width: 760,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-          color: const Color(0xF00E1C2B),
-          borderRadius: BorderRadius.circular(16)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(gt('quality.ask', {'res': v == null ? '' : gmVersionRes(v)}),
-            style: gmStyle(30, weight: FontWeight.w700, color: gmAccent)),
-        const SizedBox(height: 6),
-        Text(gt('quality.askWhy'), style: gmStyle(22, color: gmMuted)),
-        const SizedBox(height: 16),
-        Row(children: [b(0, gt('quality.yes')), b(1, gt('quality.no'))]),
-      ]),
+        color: const Color(0xF00E1C2B),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            gt('quality.ask', {'res': v == null ? '' : gmVersionRes(v)}),
+            style: gmStyle(30, weight: FontWeight.w700, color: gmAccent),
+          ),
+          const SizedBox(height: 6),
+          Text(gt('quality.askWhy'), style: gmStyle(22, color: gmMuted)),
+          const SizedBox(height: 16),
+          Row(children: [b(0, gt('quality.yes')), b(1, gt('quality.no'))]),
+        ],
+      ),
     );
   }
 
@@ -1006,17 +1120,14 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
     final rows = quality
         ? [
             for (var i = 0; i < names.length; i++)
-              (names[i], '${_options[i]['id']}' == _session?.id)
+              (names[i], '${_options[i]['id']}' == _session?.id),
           ]
         : audio
-            ? [
-                for (final t in _audio)
-                  (_audioName(t, long: true), t.isSelected)
-              ]
-            : [
-                (gt('player.off'), !_subs.any(_subOn)),
-                for (final t in _subs) (gmSubName(t, long: true), _subOn(t))
-              ];
+        ? [for (final t in _audio) (_audioName(t, long: true), t.isSelected)]
+        : [
+            (gt('player.off'), !_subs.any(_subOn)),
+            for (final t in _subs) (gmSubName(t, long: true), _subOn(t)),
+          ];
     final first = (_menuIndex - 7).clamp(0, 999);
     return Container(
       width: 620,
@@ -1026,63 +1137,87 @@ class _GmVodPlayerViewState extends State<GmVodPlayerView> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: gmChipSolid, width: 2),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
             quality
                 ? gt('quality.name')
                 : audio
-                    ? gt('player.audioTrack')
-                    : gt('player.subtitles'),
-            style: gmStyle(24, weight: FontWeight.w600, color: gmMuted)),
-        for (var i = first; i < rows.length && i < first + 9; i++)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(
-              color: i == _menuIndex ? gmFocusYellow : Colors.transparent,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text('${rows[i].$2 ? '✓ ' : ''}${rows[i].$1}',
+                ? gt('player.audioTrack')
+                : gt('player.subtitles'),
+            style: gmStyle(24, weight: FontWeight.w600, color: gmMuted),
+          ),
+          for (var i = first; i < rows.length && i < first + 9; i++)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              decoration: BoxDecoration(
+                color: i == _menuIndex ? gmFocusYellow : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '${rows[i].$2 ? '✓ ' : ''}${rows[i].$1}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: gmStyle(22,
-                    weight: FontWeight.w600,
-                    color: i == _menuIndex ? gmInk : gmText)),
-          ),
-      ]),
+                style: gmStyle(
+                  22,
+                  weight: FontWeight.w600,
+                  color: i == _menuIndex ? gmInk : gmText,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
   Widget _nextPanel() {
     final n = _session?.following;
     Widget b(int i, String t) => Container(
-          margin: const EdgeInsets.only(right: 14),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
-          decoration: BoxDecoration(
-              color: _btn == i ? gmFocusYellow : gmChip,
-              borderRadius: BorderRadius.circular(24)),
-          child: Text(t,
-              style: gmStyle(23,
-                  weight: FontWeight.w600, color: _btn == i ? gmInk : gmText)),
-        );
+      margin: const EdgeInsets.only(right: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
+      decoration: BoxDecoration(
+        color: _btn == i ? gmFocusYellow : gmChip,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Text(
+        t,
+        style: gmStyle(
+          23,
+          weight: FontWeight.w600,
+          color: _btn == i ? gmInk : gmText,
+        ),
+      ),
+    );
     return Container(
       width: 760,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-          color: const Color(0xF00E1C2B),
-          borderRadius: BorderRadius.circular(16)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(gt('player.nextIn', {'n': _count}),
-            style: gmStyle(24, weight: FontWeight.w600, color: gmFocusYellow)),
-        const SizedBox(height: 6),
-        Text(n?.subtitle ?? '',
+        color: const Color(0xF00E1C2B),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            gt('player.nextIn', {'n': _count}),
+            style: gmStyle(24, weight: FontWeight.w600, color: gmFocusYellow),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            n?.subtitle ?? '',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: gmStyle(30, weight: FontWeight.w700, color: gmAccent)),
-        const SizedBox(height: 16),
-        Row(children: [b(0, gt('player.playNow')), b(1, gt('common.cancel'))]),
-      ]),
+            style: gmStyle(30, weight: FontWeight.w700, color: gmAccent),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [b(0, gt('player.playNow')), b(1, gt('common.cancel'))],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1103,12 +1238,12 @@ class _Shade extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [Color(0xE606101A), Color(0x0006101A)],
-          ),
-        ),
-      );
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: [Color(0xE606101A), Color(0x0006101A)],
+      ),
+    ),
+  );
 }

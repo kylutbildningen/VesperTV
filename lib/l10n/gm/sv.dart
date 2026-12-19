@@ -55,6 +55,8 @@ const Map<String, String> kGmSv = {
   'days.short': 'mån,tis,ons,tors,fre,lör,sön',
   'days.long': 'Måndag,Tisdag,Onsdag,Torsdag,Fredag,Lördag,Söndag',
   'months': 'jan,feb,mars,apr,maj,juni,juli,aug,sep,okt,nov,dec',
+  'months.full': 'januari,februari,mars,april,maj,juni,juli,augusti,september,oktober,november,december',
+  'air.date': 'sändes {d} {month} {y}',
   'date.day': '{day} {d}/{m}',
   'date.dayInText': '{day} {d}/{m}',
   'date.full': '{y}-{mm}-{dd}',
